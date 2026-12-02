@@ -424,7 +424,7 @@ public enum RideParameters {
         let canter: Decimal = Decimal(canterSeconds) * load.weightCanter
         let climb: Decimal = Decimal(elevationGainM ?? 0) * load.climbPer10m * six
         let exactTimesSixty: Decimal = walk + trot + canter + climb
-        return HalfUp.round(exactTimesSixty / sixty, scale: 1)
+        return HalfUp.setScale(exactTimesSixty / sixty, scale: 1) // skala 1 jak w Androidzie (`21.0`)
     }
 
     /// Przykład liczony na żywo z wpisanych wag (PAR-02): „Jazda 40 min stępa, 20 min kłusa, 5 min galopu, 50 m podjazdu =
