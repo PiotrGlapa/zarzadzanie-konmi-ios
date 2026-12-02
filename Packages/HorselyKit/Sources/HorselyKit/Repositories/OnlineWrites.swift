@@ -144,6 +144,8 @@ enum OnlineWrites {
         case let .merge(merged):
             if try access.updateOperation(merged.id, expected: OutboxState.editable, { _ in merged }) != nil {
                 applied.operationIds.append(merged.id)
+                // Usunięcie nadpisało czekającą zmianę — cofnięcie zostawiłoby wiersz bez operacji, więc bez „Cofnij”.
+                if merged.kind == .deleteRecord { applied.undoable = false }
             } else {
                 try access.enqueue(operation)
                 applied.operationIds.append(operation.id)

@@ -706,6 +706,47 @@ struct RecordingRepositoryTests {
         #expect(try await operations(setup).isEmpty)
     }
 
+    private func trainingInput(minutes: Int) -> TrainingInput {
+        var input = TrainingInput()
+        input.horseId = "h1"
+        input.trainingDate = date
+        input.trainingTypeId = "type-1"
+        input.durationMinutes = minutes
+        return input
+    }
+
+    @Test func onlineDeleteThatOverridesAQueuedEditOffersNoUndo() async throws {
+        let setup = try makeSetup()
+        try await seedTraining(setup)
+        let entries = EntryRepository(store: setup.store, dates: FixedDateProvider(today: LocalDate(year: 2026, month: 9, day: 28)!), mode: { .online })
+        let input = trainingInput(minutes: 45)
+        _ = try #require(try await entries.perform { $0.updateTraining(id: "t1", input, expectedVersion: 1) }.saved)
+        #expect(try await operations(setup).map(\.kind) == [.updateRecord])
+
+        let saved = try #require(try await entries.delete(.training, id: "t1").saved)
+
+        #expect(!saved.undo.isAvailable, "usunięcie nadpisało czekającą zmianę — „Cofnij” zostawiłoby wiersz bez operacji")
+        #expect(try await entries.undo(saved.undo) == false)
+        let queue = try await operations(setup)
+        #expect(queue.map(\.kind) == [.deleteRecord], "w kolejce zostaje tylko usunięcie")
+        #expect(queue.first?.recordId == "t1")
+    }
+
+    @Test func onlineDeleteOfAQueuedCreateOffersNoUndo() async throws {
+        let setup = try makeSetup()
+        try await seedTraining(setup)
+        let entries = EntryRepository(store: setup.store, dates: FixedDateProvider(today: LocalDate(year: 2026, month: 9, day: 28)!), mode: { .online })
+        let input = trainingInput(minutes: 30)
+        let created = try #require(try await entries.perform { $0.createTraining(input) }.saved)
+        let id = try #require(created.record?.id)
+
+        let saved = try #require(try await entries.delete(.training, id: id).saved)
+
+        #expect(!saved.undo.isAvailable, "utworzenie i usunięcie zniosły się w kolejce")
+        #expect(try await entries.undo(saved.undo) == false)
+        #expect(try await operations(setup).isEmpty)
+    }
+
     @Test func onlineDeleteOfATrainingLeavesARecordingAlreadyInFlight() async throws {
         let setup = try makeSetup()
         try await seedTraining(setup)
