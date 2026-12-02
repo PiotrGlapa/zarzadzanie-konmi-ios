@@ -280,10 +280,10 @@
 **Interfaces:**
 - Kolejność startu jak [PLAN-A] Task 15 bez kroków Androida (powiadomienia zgoda tylko gdy jeszcze nie zapytano; bez optymalizacji baterii): wybór konia → instrukcja noszenia (NAG-03 dosłownie, „Nie pokazuj więcej”) → zgoda lokalizacji (odmowa / przybliżona: „Bez dostępu do dokładnej lokalizacji nie da się nagrać jazdy.” + „Otwórz ustawienia”) → start. „Zdjęcie / film” — `UIImagePickerController` (zdjęcie i film) do `ride-media/` w kontenerze aplikacji, `addMedia` z czasem i ostatnim punktem.
 
-- [ ] **Step 1: Testy** — `startFromHorseTabPreselectsHorse`, `wearHintSkippedAfterDoNotShowAgain`, `locationDeniedShowsExplanationWithSettingsButton`, `bannerVisibleWhileRecording`, `recoveryAlertShowsHorseTimeDistance` (logika w `RideStartPolicy` + migawki ekranu nagrywania i alertu).
-- [ ] **Step 2:** Implementacja; push → PASS.
+- [x] **Step 1: Testy** — `startFromHorseTabPreselectsHorse`, `wearHintSkippedAfterDoNotShowAgain`, `locationDeniedShowsExplanationWithSettingsButton`, `bannerVisibleWhileRecording`, `recoveryAlertShowsHorseTimeDistance` (logika w `RideStartPolicy` + migawki ekranu nagrywania i alertu).
+- [x] **Step 2:** Implementacja; push → PASS.
 - [ ] **Step 3:** Kompilacja częściowa „Deweloper”; lista dla właściciela: 10 min jazdy z zablokowanym ekranem, pauza z ekranu blokady, zamknięcie przesunięciem i odzyskanie.
-- [ ] **Step 4: Commit** — `feat(ride): start nagrywania, ekran jazdy, pasek i odzyskiwanie`
+- [x] **Step 4: Commit** — `feat(ride): start nagrywania, ekran jazdy, pasek i odzyskiwanie`
 
 ---
 
