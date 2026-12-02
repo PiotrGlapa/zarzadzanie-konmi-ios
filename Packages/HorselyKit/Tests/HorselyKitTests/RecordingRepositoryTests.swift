@@ -619,6 +619,63 @@ struct RecordingRepositoryTests {
         #expect(try await setup.store.track(recordingId: id) == nil)
     }
 
+    // MARK: Usunięcie treningu online
+
+    /// Załącznik treningu czekający w kolejce (z plikiem operacji).
+    private func enqueueTrainingAttachment(_ setup: Setup) async throws -> String {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("horsely-rec-att-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let path = folder.appendingPathComponent("jazda.jpg").path
+        FileManager.default.createFile(atPath: path, contents: Data([0xFF, 0xD8, 0xFF, 1]))
+        let operation = OutboxOperation(
+            id: "op-a", kind: .createAttachment, localRef: "a1", payload: .object(["ownerType": .string("Training"), "ownerId": .string("t1")]),
+            summary: "Załącznik · Grom", createdAt: Date(), updatedAt: Date(), recordType: .attachment, recordId: "a1"
+        )
+        let file = OutboxFile(operationId: "op-a", path: path, fileName: "jazda.jpg", contentType: "image/jpeg", sizeBytes: 4, sha256: String(repeating: "a", count: 64))
+        try await setup.store.writeQuietly { try $0.enqueue(operation, file: file) }
+        return path
+    }
+
+    @Test func onlineDeleteOfATrainingDropsTheQueuedOperationsOfItsRecordingAndAttachments() async throws {
+        let setup = try makeSetup()
+        try await seedTraining(setup)
+        let recordingId = try await setup.repository.create(trainingId: "t1", recording: try sample(), track: track)
+        let filePath = try await enqueueTrainingAttachment(setup)
+        let entries = EntryRepository(store: setup.store, dates: FixedDateProvider(today: LocalDate(year: 2026, month: 9, day: 28)!), mode: { .online })
+
+        _ = try #require(try await entries.delete(.training, id: "t1").saved)
+
+        let queue = try await operations(setup)
+        #expect(queue.count == 1, "zostaje tylko usunięcie treningu: \(queue.map(\.kind))")
+        #expect(queue.first?.kind == .deleteRecord)
+        #expect(queue.first?.recordType == .training)
+        #expect(queue.first?.baseVersion == 1)
+        #expect(!FileManager.default.fileExists(atPath: filePath), "plik operacji załącznika usunięty")
+        #expect(try await setup.store.get(.trainingRecording, id: recordingId) == nil)
+        #expect(try await setup.store.track(recordingId: recordingId) == nil)
+    }
+
+    @Test func onlineDeleteOfATrainingLeavesARecordingAlreadyInFlight() async throws {
+        let setup = try makeSetup()
+        try await seedTraining(setup)
+        try await setup.repository.create(trainingId: "t1", recording: try sample(), track: track)
+        let put = try #require(try await operations(setup).first)
+        try await setup.store.writeQuietly { access in
+            try access.updateOperation(put.id, expected: [.pending]) { current in
+                var next = current
+                next.state = .sending
+                return next
+            }
+        }
+        let entries = EntryRepository(store: setup.store, dates: FixedDateProvider(today: LocalDate(year: 2026, month: 9, day: 28)!), mode: { .online })
+
+        _ = try #require(try await entries.delete(.training, id: "t1").saved)
+
+        let queue = try await operations(setup)
+        #expect(queue.map(\.kind) == [.putRecording, .deleteRecord], "operacja w drodze zostaje")
+        #expect(queue.first?.state == .sending)
+    }
+
     // MARK: Trasa z programu
 
     @Test func missingRouteIsDownloadedFromTheProgramAndKept() async throws {

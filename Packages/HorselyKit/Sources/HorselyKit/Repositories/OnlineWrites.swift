@@ -23,6 +23,20 @@ enum OnlineWrites {
         let primary = saved.writes.first(where: \.primary)
         let deletedBatch = primary?.deletedAt != nil ? primary?.deletionBatchId : nil
         var rows: [StoredRecord] = []
+        if let deletedBatch, let primary {
+            // Rekordy usunięte razem z korzeniem (np. nagranie jazdy treningu): ich niewysłane operacje są zbędne — program usunie je razem
+            // z korzeniem — więc wypadają z kolejki, tak jak załączniki dodane w kolejce do usuwanego rekordu (`WriteService.delete` Androida).
+            // Operacje w drodze zostają (`drop` bierze tylko edytowalne).
+            let queue = try access.operations()
+            var dropped: [String] = []
+            for write in saved.writes where !write.primary && write.deletedAt != nil && write.deletionBatchId == deletedBatch {
+                dropped += OperationCoalescer.drop(type: write.record.recordType, recordId: write.record.id, queue: queue)
+            }
+            dropped += OperationCoalescer.dropAttachments(ownerId: primary.record.id, queue: queue)
+            for id in dropped {
+                try access.deleteOperation(id).files.forEach(OutboxProcessor.release)
+            }
+        }
         for write in saved.writes {
             let type = write.record.recordType
             let id = write.record.id
