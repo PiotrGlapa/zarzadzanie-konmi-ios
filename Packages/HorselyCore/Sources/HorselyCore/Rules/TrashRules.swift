@@ -23,6 +23,9 @@ enum TrashRules {
             for type in horseOwned { result += try session.records(type, horseId: root.id) }
         case .competition:
             result += try session.ownerRecords(.competitionStart, root.id)
+        case .training:
+            // Nagranie jazdy idzie do kosza razem z treningiem, do tej samej partii (trasa zostaje w magazynie tras do trwałego usunięcia).
+            result += try session.ownerRecords(.trainingRecording, root.id)
         default:
             break
         }
@@ -92,6 +95,10 @@ enum TrashRules {
                 throw session.conflict(.invalidState, Messages.parentIsDeleted)
             }
             if let start = record as? LocalCompetitionStart, !ids.contains(start.competitionId), try session.competition(start.competitionId) == nil {
+                throw session.conflict(.invalidState, Messages.parentIsDeleted)
+            }
+            if let recording = record as? LocalTrainingRecording, !ids.contains(recording.recording.trainingId),
+               try session.find(.training, recording.recording.trainingId, as: LocalTraining.self) == nil {
                 throw session.conflict(.invalidState, Messages.parentIsDeleted)
             }
             if let horse = record as? LocalHorse {

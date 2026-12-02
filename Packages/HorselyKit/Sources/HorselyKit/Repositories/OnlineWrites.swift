@@ -72,7 +72,12 @@ enum OnlineWrites {
         case .completeReminder, .dismissReminder:
             payload = .object(["id": .string(record.id)])
         case .deleteRecord:
-            payload = record.recordType == .competitionStart ? .object(["competitionId": .string(record.parentId ?? "")]) : .object([:])
+            // Rodzic w adresie rekordu: zawody startu, trening nagrania jazdy.
+            if let key = RecordPaths.parentKey(record.recordType) {
+                payload = .object([key: .string(record.parentId ?? "")])
+            } else {
+                payload = .object([:])
+            }
         default:
             var body = ApiRecordMapping.input(record, includePhoto: includePhoto && kind.isUpdate)
             if record.recordType == .competitionStart, case var .object(fields) = body {
@@ -83,7 +88,7 @@ enum OnlineWrites {
         }
         let queue = (try? access.operations()) ?? []
         // Rekordy tworzone w kolejce, do których odwołuje się treść (koń, kontakt, zawody) — wysyłka czeka na nie.
-        let dependsOn = queue.filter { $0.kind.isCreate && $0.state.isUnsent && $0.recordId != record.id && ($0.recordId.map { payload.containsString($0) } ?? false) }.map(\.id)
+        let dependsOn = queue.filter { $0.createsRecord && $0.state.isUnsent && $0.recordId != record.id && ($0.recordId.map { payload.containsString($0) } ?? false) }.map(\.id)
         let horses = record.horseIds.compactMap { id -> HorseRef? in
             if record.recordType == .horse, let horse = record as? LocalHorse { return HorseRef(horse) }
             guard let row = try? access.get(.horse, id: id), let horse = try? row.record(as: LocalHorse.self) else { return nil }

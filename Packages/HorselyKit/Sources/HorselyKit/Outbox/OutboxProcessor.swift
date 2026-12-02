@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import HorselyCore
 
@@ -266,6 +267,7 @@ public actor OutboxProcessor {
         guard let resolved = await resolve(op) else {
             return await fix(op, ApiProblem(title: "Operacja zależy od rekordu, którego już nie ma w kolejce"), from: [.pending])
         }
+        if op.kind.isRecordingPut { return await sendRecording(op, resolved: resolved) }
         if op.kind.isChange { return await sendChange(op, resolved: resolved) }
         let attachment = op.kind == .createAttachment ? await file(op.id) : nil
         if op.kind == .createAttachment && (attachment == nil || !FileManager.default.fileExists(atPath: attachment!.path)) {
@@ -291,9 +293,140 @@ public actor OutboxProcessor {
         return await handleResult(sending, result)
     }
 
+    // MARK: Nagranie jazdy (3.0)
+
+    private struct RecordingToSend: Sendable {
+        let record: LocalTrainingRecording
+        let track: StoredTrack
+    }
+
+    /// `PUT trainings/{trainingId}/recording`: utworzenie bez `If-Match` albo zastąpienie z wersją bazową. Treść (`RecordingInput` z `trackData`
+    /// w base64, liczby ze skalą zapisu) składa się w chwili wysyłki z wiersza nagrania i trasy w magazynie (decyzja A4).
+    private func sendRecording(_ candidate: OutboxOperation, resolved: OutboxOperation) async -> Step {
+        guard let recordId = resolved.recordId, let trainingId = RecordPaths.parentId(.trainingRecording, payload: resolved.payload) else {
+            return await fix(candidate, ApiProblem(title: "Nie można ustalić nagrania do wysłania"), from: [.pending])
+        }
+        let loaded = try? await store.read { access -> RecordingToSend? in
+            guard let row = try access.get(.trainingRecording, id: recordId), !row.isDeleted,
+                  let record = try row.record(as: LocalTrainingRecording.self), let track = try access.track(recordingId: recordId)
+            else { return nil }
+            return RecordingToSend(record: record, track: track)
+        }
+        guard let loaded else {
+            return await fix(candidate, ApiProblem(title: "Brak nagrania lub jego trasy w telefonie"), from: [.pending])
+        }
+        let expected = candidate.updatedAt
+        let moment = now()
+        guard let sending = try? await store.writeQuietly({ try $0.markSending(candidate.id, countBefore: nil, expectedUpdatedAt: expected, now: moment) }) else { return .next }
+        var op = sending
+        op.payload = resolved.payload
+        op.recordId = recordId
+        var recording = loaded.record.recording
+        recording.trainingId = trainingId
+        let body = Data(recording.toInput(trackData: loaded.track.data.base64EncodedString()).textKeepingScale().utf8)
+        let key: String? = await capabilities().idempotencyKey ? Self.recordingKey(op.id, ifMatch: op.baseVersion, body: body) : nil
+        let request = ApiRequest(
+            .put, RecordPaths.recording(trainingId: trainingId), body: body, contentType: "application/json; charset=utf-8", ifMatch: op.baseVersion,
+            idempotencyKey: key
+        )
+        switch await client.execute(request) {
+        case let .success(response):
+            let json = response.scaledJSON ?? response.json
+            try? await reconciler.recordingPut(op, response: json)
+            await markSent(op, resultId: json?["id"]?.stringValue ?? recordId)
+            return .next
+        case let .failure(failure):
+            switch failure {
+            case let .conflict(problem):
+                if problem.isIdempotencyKeyInProgress { return await backoff(op) }
+                if problem.conflictReason == .versionMismatch { return await recordingConflict(op, current: problem.current) }
+                return await fix(op, problem.withKnownMessage())
+            case let .validationFailed(problem):
+                // Utworzenie, a nagranie już jest (ponowienie bez klucza, drugie urządzenie): serwer żąda wersji — porównujemy z tym, co ma.
+                if op.baseVersion == nil, problem.errors.keys.contains(where: { $0.caseInsensitiveCompare("version") == .orderedSame }) {
+                    return await recordingConflict(op, current: nil)
+                }
+                return await fix(op, problem)
+            case let .notFound(problem):
+                if op.baseVersion != nil { return await found(op, await detector.editDelete(op)) }
+                return await fix(op, problem.withDefaultTitle("Trening został usunięty w międzyczasie"))
+            case let .payloadTooLarge(problem):
+                return await fix(op, problem.withDefaultTitle("Trasa jest za duża (najwięcej 5 MB)"))
+            case let .unsupportedMediaType(p), let .forbidden(p), let .unprocessable(p):
+                return await fix(op, p)
+            // Zastąpienie i utworzenie z kluczem są idempotentne: po zerwaniu wysyłamy ponownie z tym samym kluczem.
+            case .network, .badResponse:
+                return await backoff(op)
+            case let .serverError(status, problem):
+                return status >= 500 ? await backoff(op) : await fix(op, problem)
+            default:
+                return await handleFailure(op, failure, from: [.sending])
+            }
+        }
+    }
+
+    /// `Idempotency-Key` (`^[A-Za-z0-9_-]{8,64}$`): `id` operacji i 16 znaków skrótu SHA-256 treści żądania wraz z `If-Match`. Ponowienie
+    /// bez zmian niesie ten sam klucz (program odtwarza zapamiętaną odpowiedź), a treść zmieniona po zlaniu edycji z czekającą operacją —
+    /// nowy, bo ten sam klucz z inną treścią kończyłby się `422 idempotency-key-reused`.
+    static func recordingKey(_ operationId: String, ifMatch: Int?, body: Data) -> String {
+        var hasher = SHA256()
+        hasher.update(data: Data((ifMatch.map { "\"\($0)\"" } ?? "").utf8))
+        hasher.update(data: body)
+        let hex = hasher.finalize().prefix(8).map { String(format: "%02x", $0) }.joined()
+        return "\(operationId)-\(hex)"
+    }
+
+    /// `409` na nagraniu: `current` z odpowiedzi (bez trasy) albo — gdy go nie ma — nagranie pobrane z programu. Gdy różnią się tylko pola
+    /// pogody, kolejka sama bierze rekord z programu, wstawia moją pogodę i ponawia bez pytania użytkownika (decyzja A9); inaczej to zwykły
+    /// konflikt zmiana–zmiana (z podsumowaniami do porównania, `Conflict.recordingDiff`).
+    private func recordingConflict(_ op: OutboxOperation, current: JSONValue?) async -> Step {
+        let theirs: JSONValue
+        if let current, current != .null {
+            theirs = current.withoutTrack()
+        } else {
+            switch await detector.fetch(op) {
+            case let .record(json): theirs = json
+            case .gone: return await found(op, await detector.editDelete(op))
+            case let .failed(failure): return await handleFailure(op, failure, from: [.sending])
+            }
+        }
+        if await retryWithWeather(op, theirs: theirs) { return .next }
+        return await found(op, await detector.editEdit(op, current: theirs))
+    }
+
+    /// A9: różnica tylko w pogodzie → rekord z programu + moja pogoda, nowa wersja bazowa, operacja znów `Pending`. `false`, gdy to nie ten przypadek.
+    private func retryWithWeather(_ op: OutboxOperation, theirs: JSONValue) async -> Bool {
+        guard let recordId = op.recordId, let base = op.baseVersion, let theirsVersion = theirs["version"]?.intValue, theirsVersion != base,
+              await detector.differsOnlyIn(op, theirs: theirs, ignored: Recording.weatherFields)
+        else { return false }
+        let moment = now()
+        let moved = try? await store.write { access -> Bool in
+            guard let row = try access.get(.trainingRecording, id: recordId), !row.isDeleted,
+                  let mine = try row.record(as: LocalTrainingRecording.self),
+                  var merged = try RecordReconciler.recording(access, from: theirs, trainingId: mine.recording.trainingId)
+            else { return false }
+            merged.recording = merged.recording.withWeather(of: mine.recording)
+            let updated = try access.updateOperation(op.id, expected: [.sending]) { current in
+                var next = current
+                next.state = .pending
+                next.baseVersion = theirsVersion
+                next.problem = nil
+                next.attempts = 0
+                next.nextAttemptAt = nil
+                next.updatedAt = moment
+                return next
+            }
+            guard updated != nil else { return false }
+            try access.upsert([try StoredRecord.of(merged, syncState: .pending, baseVersion: theirsVersion, dateKey: row.dateKey)])
+            return true
+        }
+        if moved == true { log("kolejka: pogoda nagrania uzupełniona po konflikcie wersji") }
+        return moved == true
+    }
+
     private func sendChange(_ candidate: OutboxOperation, resolved: OutboxOperation) async -> Step {
         guard let type = resolved.recordType, let recordId = resolved.recordId,
-              let path = RecordPaths.item(type, id: recordId, parentId: resolved.text("competitionId"))
+              let path = RecordPaths.item(type, id: recordId, parentId: RecordPaths.parentId(type, payload: resolved.payload))
         else { return await fix(candidate, ApiProblem(title: "Nie można ustalić adresu rekordu w programie"), from: [.pending]) }
         let expected = candidate.updatedAt
         let moment = now()
@@ -315,7 +448,7 @@ public actor OutboxProcessor {
         case let .failure(failure):
             switch failure {
             case let .conflict(problem):
-                return problem.conflictReason == .versionMismatch ? await found(op, await detector.editEdit(op, current: problem.current)) : await fix(op, problem)
+                return problem.conflictReason == .versionMismatch ? await found(op, await detector.editEdit(op, current: problem.current)) : await fix(op, problem.withKnownMessage())
             case .notFound:
                 return await found(op, await detector.editDelete(op))
             case let .validationFailed(p), let .payloadTooLarge(p), let .unsupportedMediaType(p), let .forbidden(p), let .unprocessable(p):
@@ -652,8 +785,8 @@ public actor OutboxProcessor {
 
     /// Ustala, czy operacja o nieznanym wyniku dotarła do programu: więcej pasujących rekordów niż przed wysyłką → `Sent`.
     private func reconcile(_ op: OutboxOperation) async -> Step {
-        // Zmiana i usunięcie są idempotentne co do skutku: po wyniku nieznanym wysyłamy ponownie.
-        if op.kind.isChange {
+        // Zmiana, usunięcie i nagranie jazdy (`PUT`) są idempotentne co do skutku: po wyniku nieznanym wysyłamy ponownie.
+        if op.kind.isChange || op.kind.isRecordingPut {
             let moment = now()
             _ = try? await store.writeQuietly { access in
                 try access.updateOperation(op.id, expected: [.unknown]) { current in
@@ -728,7 +861,7 @@ public actor OutboxProcessor {
     private func reconcileFound(_ op: OutboxOperation, serverId: String?) async {
         guard op.kind.isCreate, let type = op.recordType, let serverId else { return }
         var json: JSONValue?
-        if let path = RecordPaths.item(type, id: serverId, parentId: op.text("competitionId")), case let .success(response) = await client.get(path) {
+        if let path = RecordPaths.item(type, id: serverId, parentId: RecordPaths.parentId(type, payload: op.payload)), case let .success(response) = await client.get(path) {
             json = response.json
         }
         try? await reconciler.created(op, response: json, serverId: serverId)

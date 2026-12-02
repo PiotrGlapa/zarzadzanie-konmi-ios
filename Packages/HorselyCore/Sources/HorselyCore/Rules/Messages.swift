@@ -23,6 +23,13 @@ public enum Messages {
     public static let saleBeforePurchase = "Data sprzedaży jest wcześniejsza niż data zakupu."
     public static let invalidValue = "Nieprawidłowa wartość."
     public static let recordChanged = "Rekord został zmieniony w międzyczasie."
+
+    // 3.0 (nagrania jazd) — teksty serwera 3.0 (`Messages.kt` i `WriteService.checkRecording` Androida 3.0.2). `trainingHasRecording` = `error_training_has_recording`
+    // z `strings.xml` (test zgodności w `RecordingQueueTests`).
+    public static let trainingHasRecording = "Trening ma nagranie jazdy — usuń nagranie, aby zmienić konia lub datę."
+    public static let recordingExists = "Ten trening ma już nagranie jazdy."
+    public static let recordingTrackTooLarge = "Trasa jest za duża (najwięcej 5 MB)."
+    public static let recordingTooFewPoints = "Nagranie musi mieć co najmniej 2 punkty."
 }
 
 /// Wynik walidacji pól: błędy blokują zapis, ostrzeżenia nie. Klucze pól jak w odpowiedzi programu (`finance.purchasePrice`, `name`…).

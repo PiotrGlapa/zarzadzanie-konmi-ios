@@ -21,24 +21,31 @@ public enum CoalesceDecision: Equatable, Sendable {
 /// | Update | Delete | Delete z `baseVersion` pierwszej |
 ///
 /// Operacja `Sending`, `Unknown` albo `Conflict` nie jest łączona — nowa zmiana staje za nią.
+///
+/// Nagranie jazdy (3.0, decyzja A9): `PutRecording` bez wersji bazowej działa jak Create (kolejne zastąpienia czekającego nagrania
+/// zlewają się z nim, usunięcie znosi obie), a `PutRecording` z wersją bazową — jak Update tego samego rodzaju.
 public enum OperationCoalescer {
     /// - Parameter queue: operacje kolejki według `sequence`.
     public static func decide(_ operation: OutboxOperation, queue: [OutboxOperation], now: Date) -> CoalesceDecision {
-        guard let type = operation.recordType, let recordId = operation.recordId, operation.kind.isChange else { return .queue(operation) }
-        let latest = queue.last { $0.recordType == type && $0.recordId == recordId && ($0.kind.isCreate || $0.kind.isChange) }
+        guard let type = operation.recordType, let recordId = operation.recordId,
+              operation.kind.isUpdate || operation.kind.isRecordingPut || operation.kind.isDelete
+        else { return .queue(operation) }
+        // Ostatnia operacja tego rekordu decyduje: jeśli jest już w drodze, nowa zmiana czeka za nią.
+        let latest = queue.last { $0.recordType == type && $0.recordId == recordId && ($0.createsRecord || $0.changesRecord) }
         guard let latest, latest.state.isEditable, !latest.kind.isDelete else { return .queue(operation) }
+        let changes = operation.kind.isUpdate || operation.kind.isRecordingPut
 
-        if latest.kind.isCreate && operation.kind.isUpdate {
+        if latest.createsRecord && changes {
             return .merge(merged(latest, operation, kind: latest.kind, baseVersion: nil, now: now))
         }
-        if latest.kind.isCreate && operation.kind.isDelete {
+        if latest.createsRecord && operation.kind.isDelete {
             return .cancel(removed: withDependents(latest.id, in: queue))
         }
-        if latest.kind.isUpdate && operation.kind.isUpdate {
-            let kind: OperationKind = latest.kind == .rescheduleReminder && operation.kind == .rescheduleReminder ? .rescheduleReminder : .updateRecord
+        if latest.changesRecord && changes {
+            let kind: OperationKind = latest.kind == operation.kind ? latest.kind : .updateRecord
             return .merge(merged(latest, operation, kind: kind, baseVersion: latest.baseVersion, now: now))
         }
-        if latest.kind.isUpdate && operation.kind.isDelete {
+        if latest.changesRecord && operation.kind.isDelete {
             return .merge(merged(latest, operation, kind: .deleteRecord, baseVersion: latest.baseVersion, now: now))
         }
         return .queue(operation)
@@ -84,7 +91,7 @@ public enum OperationCoalescer {
         var result: [String] = []
         for operation in queue
         where operation.recordType == type && operation.recordId == recordId && operation.state.isEditable
-            && (operation.kind.isCreate || operation.kind.isUpdate || operation.kind.isReminderAction) {
+            && (operation.createsRecord || operation.kind.isUpdate || operation.kind.isRecordingPut || operation.kind.isReminderAction) {
             for id in withDependents(operation.id, in: queue) where !result.contains(id) { result.append(id) }
         }
         return result

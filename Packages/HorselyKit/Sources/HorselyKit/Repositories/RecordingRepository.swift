@@ -1,0 +1,304 @@
+import Foundation
+import HorselyCore
+
+/// Nagranie jazdy treningu do pokazania: `recording` (bez trasy), `hasTrack` — trasa leży w telefonie, `pendingUpload` — zmiana nagrania
+/// czeka na wysłanie do programu (kolejka); w trybie samodzielnym zawsze `false`.
+public struct RecordingView: Sendable, Equatable {
+    public let recording: Recording
+    public let hasTrack: Bool
+    public let pendingUpload: Bool
+
+    public init(recording: Recording, hasTrack: Bool, pendingUpload: Bool) {
+        self.recording = recording
+        self.hasTrack = hasTrack
+        self.pendingUpload = pendingUpload
+    }
+}
+
+/// Zapis nagrania odrzucony przez reguły albo zablokowany stanem rekordu (teksty pokazuje ekran).
+public enum RecordingWriteError: Error, Equatable, Sendable {
+    /// Reguły odrzuciły zapis (trening ma już nagranie, trasa za duża, za mało punktów, brak treningu).
+    case rejected(RuleProblem)
+    /// Rekord czeka na rozstrzygnięcie konfliktu (ekran „Konflikty”).
+    case inConflict
+    /// Rekord `Projected` — pojawi się po wysłaniu zmian do programu, dopiero wtedy można go zmienić.
+    case projected
+}
+
+/// Nagrania jazd (3.0; `RecordingRepository.kt` i `WriteService.createRecording/replaceRecording/deleteRecording` Androida 3.0.2):
+/// online — rekord `Pending` + operacja `PutRecording` w kolejce (zależna od treningu, jeśli ten jeszcze czeka; kolejne zmiany
+/// czekającego nagrania zlewają się w jedną operację), w trybie samodzielnym — rekord `Local` bez kolejki. Punkty trasy leżą w magazynie
+/// tras (`local_track`, decyzja A4), nie w rekordzie. Odczyt z magazynu; brakującą trasę pobiera `GET trainings/{id}/recording`,
+/// o ile program ma `trainingRecordings`.
+public final class RecordingRepository: Sendable {
+    /// Reguła serwera ([K] 4.4): skompresowana trasa najwyżej 5 MB.
+    public static let maxTrackBytes = 5_242_880
+
+    private let store: RecordStore
+    private let mode: @Sendable () -> WorkMode
+    private let client: ApiClient?
+    private let capabilities: @Sendable () async -> ProgramCapabilities
+    private let processor: OutboxProcessor?
+    private let dates: any DateProvider
+    private let now: @Sendable () -> Date
+    private let newId: @Sendable () -> String
+    /// Zdarzenia techniczne bez współrzędnych i treści trasy (konstytucja II).
+    private let log: @Sendable (String) -> Void
+
+    /// - Parameter processor: wysyłka zaraz po zapisie (jak `WriteFlow` Androida); `nil` — operacja tylko czeka w kolejce.
+    public init(
+        store: RecordStore, mode: @escaping @Sendable () -> WorkMode, client: ApiClient? = nil,
+        capabilities: @escaping @Sendable () async -> ProgramCapabilities = { .none }, processor: OutboxProcessor? = nil,
+        dates: any DateProvider = SystemDateProvider(), now: @escaping @Sendable () -> Date = { Date() },
+        newId: @escaping @Sendable () -> String = { UUID().uuidString.lowercased() }, log: @escaping @Sendable (String) -> Void = { _ in }
+    ) {
+        self.store = store
+        self.mode = mode
+        self.client = client
+        self.capabilities = capabilities
+        self.processor = processor
+        self.dates = dates
+        self.now = now
+        self.newId = newId
+        self.log = log
+    }
+
+    private var standalone: Bool { mode() != .online }
+
+    // MARK: Zapis
+
+    /// Nowe nagranie treningu `trainingId` (`id` treningu w telefonie; może to być trening jeszcze w kolejce). `recording` to statystyki
+    /// policzone z `track`; `id` i czasy nadaje telefon (serwer nada własne `id` przy wysyłce).
+    /// - Returns: aktualne `id` nagrania w telefonie — gdy wysyłka zdąży, program nadaje własne `id` (trening też mógł je dostać), więc
+    ///   `id` jest ustalane na nowo po wysyłce; późniejsze `replace` i `delete` dostają `id`, które istnieje.
+    /// - Throws: `RecordingWriteError` (np. trening ma już nagranie, trasa za duża).
+    @discardableResult
+    public func create(trainingId: String, recording: Recording, track: Track) async throws -> String {
+        let (data, prepared) = try Self.prepare(recording, track)
+        let standalone = self.standalone
+        let moment = now()
+        let id = newId()
+        let saved = try await store.write { access -> (id: String, operationIds: [String]) in
+            let training = try Self.trainingRow(access, trainingId, standalone: standalone)
+            guard let trainingRecord = try training.record(as: LocalTraining.self) else { throw RecordingWriteError.rejected(.notFound(what: "Training", id: trainingId)) }
+            if try !access.byOwner(.trainingRecording, ownerId: trainingId).isEmpty {
+                throw RecordingWriteError.rejected(.conflict(reason: .invalidState, message: Messages.recordingExists))
+            }
+            let version = standalone ? 1 : 0
+            var fresh = prepared
+            fresh.id = id
+            fresh.trainingId = trainingId
+            fresh.version = version
+            fresh.createdAt = moment
+            fresh.updatedAt = moment
+            fresh.trackData = nil
+            let record = LocalTrainingRecording(recording: fresh, horseId: trainingRecord.horseId, trainingDate: trainingRecord.trainingDate)
+            try access.putTrack(StoredTrack(recordingId: id, version: version, format: fresh.trackFormat, data: data))
+            if standalone {
+                try access.upsert([try StoredRecord.of(record, syncState: .local, dateKey: trainingRecord.trainingDate)])
+                return (id, [])
+            }
+            try access.upsert([try StoredRecord.of(record, syncState: .pending, baseVersion: nil, dateKey: trainingRecord.trainingDate)])
+            let operation = try Self.operation(
+                access, fresh, horseId: trainingRecord.horseId, trainingDate: trainingRecord.trainingDate, baseVersion: nil, now: moment,
+                dependsOn: try Self.creators(access, of: trainingId)
+            )
+            var applied = OnlineWrites.Applied()
+            try OnlineWrites.queue(operation, access: access, now: moment, into: &applied)
+            return (id, applied.operationIds)
+        }
+        guard !saved.operationIds.isEmpty else { return saved.id }
+        await send(saved.operationIds)
+        return try await store.read { access in
+            let currentTraining = try RecordReconciler.currentId(access, trainingId)
+            if let row = try access.byOwner(.trainingRecording, ownerId: currentTraining).first { return row.id }
+            return try RecordReconciler.currentId(access, saved.id)
+        }
+    }
+
+    /// Zastąpienie nagrania w całości (przycięcie trasy, przeliczone statystyki, uzupełniona pogoda): `track` zastępuje trasę,
+    /// `recording` niesie nowe statystyki. Online: wiersz zostaje z wersją z serwera i wersją bazową, operacja `PutRecording` z `If-Match`
+    /// wersji bazowej; tryb samodzielny: wyższa wersja.
+    /// - Returns: operacje kolejki tego zapisu (puste w trybie samodzielnym).
+    @discardableResult
+    public func replace(recordingId: String, recording: Recording, track: Track) async throws -> [String] {
+        let (data, prepared) = try Self.prepare(recording, track)
+        let standalone = self.standalone
+        let moment = now()
+        let operationIds = try await store.write { access -> [String] in
+            let row = try Self.recordingRow(access, recordingId, standalone: standalone)
+            guard let old = try row.record(as: LocalTrainingRecording.self) else { throw RecordingWriteError.rejected(.notFound(what: "TrainingRecording", id: recordingId)) }
+            let base = old.recording
+            var updated = prepared
+            updated.id = recordingId
+            updated.trainingId = base.trainingId
+            updated.createdAt = base.createdAt
+            updated.updatedAt = moment
+            updated.trackData = nil
+            if standalone {
+                updated.version = row.version + 1
+                var record = old
+                record.recording = updated
+                try access.upsert([try StoredRecord.of(record, syncState: .local, dateKey: row.dateKey)])
+                try access.putTrack(StoredTrack(recordingId: recordingId, version: updated.version, format: updated.trackFormat, data: data))
+                return []
+            }
+            let baseVersion = row.syncState.isUnsent ? row.baseVersion : (row.syncState == .synced ? row.version : nil)
+            updated.version = base.version
+            var record = old
+            record.recording = updated
+            try access.upsert([try StoredRecord.of(record, syncState: .pending, baseVersion: baseVersion, dateKey: row.dateKey)])
+            try access.putTrack(StoredTrack(recordingId: recordingId, version: base.version, format: updated.trackFormat, data: data))
+            let operation = try Self.operation(
+                access, updated, horseId: old.horseId, trainingDate: old.trainingDate, baseVersion: baseVersion, now: moment,
+                dependsOn: try Self.creators(access, of: recordingId) + Self.creators(access, of: base.trainingId)
+            )
+            var applied = OnlineWrites.Applied()
+            try OnlineWrites.queue(operation, access: access, now: moment, into: &applied)
+            return applied.operationIds
+        }
+        if !operationIds.isEmpty { await send(operationIds) }
+        return operationIds
+    }
+
+    /// Usunięcie nagrania: online `DELETE` z wersją bazową (nagranie czekające w kolejce znika razem z operacją), w trybie samodzielnym
+    /// do kosza (trasa czeka w nim razem z nagraniem).
+    public func delete(recordingId: String) async throws -> EntryResult {
+        let entries = EntryRepository(store: store, dates: dates, mode: mode)
+        let result = try await entries.delete(.trainingRecording, id: recordingId)
+        if let ids = result.saved?.operationIds, !ids.isEmpty { await send(ids) }
+        return result
+    }
+
+    private func send(_ operationIds: [String]) async {
+        guard let processor else { return }
+        for id in operationIds { _ = await processor.sendNow(id) }
+    }
+
+    // MARK: Odczyt
+
+    /// Nagranie treningu `trainingId` (`nil` — brak) z informacją o trasie i oczekiwaniu na wysyłkę.
+    public func byTraining(_ trainingId: String) async throws -> RecordingView? {
+        try await store.read { access in
+            guard let row = try access.byOwner(.trainingRecording, ownerId: trainingId).first,
+                  let record = try row.record(as: LocalTrainingRecording.self)
+            else { return nil }
+            let pending = try access.operations().contains { $0.kind == .putRecording && $0.recordId == row.id && $0.state.isUnsent }
+            return RecordingView(recording: record.recording, hasTrack: try access.track(recordingId: row.id) != nil, pendingUpload: pending)
+        }
+    }
+
+    /// Podsumowania nagrań treningów `trainingIds` (klucz — `id` treningu) do list: dystans i czas.
+    public func summaries(_ trainingIds: some Collection<String>) async throws -> [String: RecordingSummary] {
+        let wanted = Set(trainingIds)
+        guard !wanted.isEmpty else { return [:] }
+        return try await store.read { access in
+            var result: [String: RecordingSummary] = [:]
+            for row in try access.query(.trainingRecording) {
+                guard let recording = try row.record(as: LocalTrainingRecording.self)?.recording, wanted.contains(recording.trainingId) else { continue }
+                result[recording.trainingId] = RecordingSummary(
+                    recordingId: recording.id, distanceMeters: recording.distanceMeters, totalSeconds: recording.totalSeconds, version: recording.version
+                )
+            }
+            return result
+        }
+    }
+
+    /// Punkty trasy nagrania: z magazynu tras; gdy ich brak (nagranie pobrane z programu), a program ma `trainingRecordings` — pobranie
+    /// `GET trainings/{id}/recording` i zapis w telefonie. `nil`, gdy trasy nie ma i nie da się jej pobrać (tryb samodzielny, brak sieci,
+    /// uszkodzona trasa).
+    public func track(_ recordingId: String) async -> Track? {
+        if let stored = try? await store.track(recordingId: recordingId) { return decode(recordingId, stored.data) }
+        guard !standalone, let client, await capabilities().trainingRecordings,
+              let row = try? await store.get(.trainingRecording, id: recordingId), !row.isDeleted,
+              let record = try? row.record(as: LocalTrainingRecording.self)
+        else { return nil }
+        let response: ApiResponse
+        switch await client.get(RecordPaths.recording(trainingId: record.recording.trainingId)) {
+        case let .success(value):
+            response = value
+        case let .failure(failure):
+            log("nagranie: nie pobrano trasy (\(Self.describe(failure)))")
+            return nil
+        }
+        guard let json = response.scaledJSON ?? response.json, let text = json["trackData"]?.stringValue else { return nil }
+        guard let bytes = Data(base64Encoded: text) else {
+            log("nagranie: trasa z programu nie jest poprawnym base64")
+            return nil
+        }
+        guard let track = decode(recordingId, bytes) else { return nil }
+        let version = json["version"]?.intValue ?? record.version
+        let format = json["trackFormat"]?.stringValue ?? record.recording.trackFormat
+        try? await store.putTrack(StoredTrack(recordingId: recordingId, version: version, format: format, data: bytes))
+        return track
+    }
+
+    private func decode(_ recordingId: String, _ bytes: Data) -> Track? {
+        do {
+            return try ZkTrack.decode(bytes)
+        } catch {
+            log("nagranie: uszkodzona trasa nagrania \(recordingId)")
+            return nil
+        }
+    }
+
+    private static func describe(_ failure: ApiFailure) -> String {
+        switch failure {
+        case .network, .noNetwork, .noUsableAddress: "brak połączenia"
+        case .notFound: "404"
+        default: failure.problem?.status.map(String.init) ?? "błąd"
+        }
+    }
+
+    // MARK: Pomocnicze
+
+    /// Trasa zakodowana w `zk-track/1` i nagranie z jej formatem i liczbą punktów; reguły serwera niezależne od statystyk ([K] 4.4):
+    /// trasa najwyżej 5 MB, co najmniej 2 punkty.
+    private static func prepare(_ recording: Recording, _ track: Track) throws -> (Data, Recording) {
+        let data = try ZkTrack.encode(track)
+        var prepared = recording
+        prepared.trackFormat = ZkTrack.format
+        prepared.pointCount = track.points.count
+        var errors: [String: [String]] = [:]
+        if data.count > maxTrackBytes { errors["trackData"] = [Messages.recordingTrackTooLarge] }
+        if prepared.pointCount < 2 { errors["pointCount"] = [Messages.recordingTooFewPoints] }
+        if !errors.isEmpty { throw RecordingWriteError.rejected(.validation(errors: errors)) }
+        return (data, prepared)
+    }
+
+    private static func trainingRow(_ access: RecordAccess, _ id: String, standalone: Bool) throws -> StoredRecord {
+        try activeRow(access, .training, id, writable: !standalone)
+    }
+
+    private static func recordingRow(_ access: RecordAccess, _ id: String, standalone: Bool) throws -> StoredRecord {
+        try activeRow(access, .trainingRecording, id, writable: !standalone)
+    }
+
+    /// Wiersz poza koszem; online także nie w konflikcie i nie przewidywany (`writable` z Androida).
+    private static func activeRow(_ access: RecordAccess, _ type: RecordType, _ id: String, writable: Bool) throws -> StoredRecord {
+        guard let row = try access.get(type, id: id), !row.isDeleted else { throw RecordingWriteError.rejected(.notFound(what: type.rawValue, id: id)) }
+        if writable && row.syncState == .conflict { throw RecordingWriteError.inConflict }
+        if writable && row.syncState == .projected { throw RecordingWriteError.projected }
+        return row
+    }
+
+    /// Operacje tworzące rekord `recordId`, jeśli jeszcze nie wyszły — zmiana idzie za nimi.
+    private static func creators(_ access: RecordAccess, of recordId: String) throws -> [String] {
+        try access.operations().filter { $0.createsRecord && $0.state.isUnsent && $0.recordId == recordId }.map(\.id)
+    }
+
+    /// Operacja `PutRecording` (decyzja A5): `baseVersion` `nil` — utworzenie (`PUT` bez `If-Match`), inaczej zastąpienie z wersją bazową.
+    /// Treść niesie tylko `trainingId` — pola nagrania i punkty trasy wysyłka bierze z magazynu w chwili wysyłki (trasa do 5 MB nie mieści się
+    /// w wierszu kolejki), więc kolejne zmiany tego nagrania zlewają się w jedną operację.
+    private static func operation(
+        _ access: RecordAccess, _ recording: Recording, horseId: String, trainingDate: LocalDate, baseVersion: Int?, now: Date, dependsOn: [String]
+    ) throws -> OutboxOperation {
+        let horse = try access.get(.horse, id: horseId)?.record(as: LocalHorse.self).map { HorseRef($0) }
+        return OutboxOperation(
+            id: UUID().uuidString.lowercased(), kind: .putRecording, localRef: recording.id, payload: .object(["trainingId": .string(recording.trainingId)]),
+            dependsOn: dependsOn, horseRefs: horse.map { [$0] } ?? [],
+            summary: "\(OperationKind.putRecording.label) · \(horse?.name ?? "stajnia") · \(Formats.date(trainingDate))",
+            createdAt: now, updatedAt: now, recordType: .trainingRecording, recordId: recording.id, baseVersion: baseVersion
+        )
+    }
+}

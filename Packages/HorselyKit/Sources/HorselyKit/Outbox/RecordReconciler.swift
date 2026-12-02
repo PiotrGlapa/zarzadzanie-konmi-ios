@@ -13,7 +13,7 @@ struct RecordReconciler: Sendable {
         try await store.write { access in
             let others = try Self.unsent(access, except: op, type: type, id: localId)
             let row = try access.get(type, id: localId)
-            let server = response.flatMap { ApiRecordMapping.record(type, from: $0, parentId: op.text("competitionId")) }
+            let server = response.flatMap { ApiRecordMapping.record(type, from: $0, parentId: RecordPaths.parentId(type, payload: op.payload)) }
             let version = server?.version ?? row?.version ?? 1
             if serverId != localId { try Self.remap(access, sentId: op.id, type: type, from: localId, to: serverId, version: version) }
             if type == .attachment, serverId != localId { try access.remapFiles(from: localId, to: serverId) }
@@ -25,12 +25,65 @@ struct RecordReconciler: Sendable {
         }
     }
 
+    /// Po `PUT` nagrania jazdy: rekord z odpowiedzi (koń i data z treningu). Serwer nadaje `id` nagrania, więc nowe nagranie zmienia
+    /// `id` — razem z nim przenosi się trasa (usunięcie wiersza kasuje trasę starego `id`). Dalsze niewysłane zmiany nagrania zostają
+    /// `Pending` z nową wersją bazową.
+    func recordingPut(_ op: OutboxOperation, response: JSONValue?) async throws {
+        guard let localId = op.recordId else { return }
+        try await store.write { access in
+            let others = try Self.unsent(access, except: op, type: .trainingRecording, id: localId)
+            let row = try access.get(.trainingRecording, id: localId)
+            let ownTraining = (try? row?.record(as: LocalTrainingRecording.self))?.recording.trainingId
+            let trainingId = RecordPaths.parentId(.trainingRecording, payload: op.payload) ?? ownTraining
+            let server = try response.flatMap { try Self.recording(access, from: $0.withoutTrack(), trainingId: trainingId) }
+            let serverId = server?.id ?? localId
+            let version = server?.version ?? ((op.baseVersion ?? 0) + 1)
+            let track = try access.track(recordingId: localId)
+            if serverId != localId { try Self.remap(access, sentId: op.id, type: .trainingRecording, from: localId, to: serverId, version: version) }
+            if let row {
+                if serverId != localId { try access.deleteHard(.trainingRecording, id: localId) }
+                try access.upsert([try Self.settled(row, server: server, id: serverId, version: version, final: others.isEmpty)])
+            }
+            if var track {
+                track.recordingId = serverId
+                track.version = version
+                try access.putTrack(track)
+            }
+            try Self.rebase(access, others, id: serverId, version: version)
+        }
+    }
+
+    /// Nagranie z odpowiedzi serwera jako rekord magazynu (`recordingFrom` Androida). `RecordingDto` nie niesie konia ani daty treningu,
+    /// więc pochodzą z treningu `trainingId`, a gdy go nie ma — z lokalnego wiersza nagrania o tym samym `id`. `nil`, gdy treść nie jest
+    /// nagraniem albo nie da się ustalić konia i daty.
+    static func recording(_ access: RecordAccess, from json: JSONValue, trainingId: String?) throws -> LocalTrainingRecording? {
+        if let trainingId, let training = try access.get(.training, id: trainingId)?.record(as: LocalTraining.self) {
+            return ApiRecordMapping.decodeRecording(json, horseId: training.horseId, trainingDate: training.trainingDate)
+        }
+        guard let id = json["id"]?.stringValue, let own = try access.get(.trainingRecording, id: id)?.record(as: LocalTrainingRecording.self) else { return nil }
+        return ApiRecordMapping.decodeRecording(json, horseId: own.horseId, trainingDate: own.trainingDate)
+    }
+
+    /// Klucz w `local_meta`: `id` treningu albo nagrania nadane w telefonie → `id` nadane przez program po wysyłce.
+    static let idMapPrefix = "idmap:"
+
+    /// Aktualne `id` rekordu zapisanego w telefonie pod `id`: po wysyłce treningu albo nagrania program nadaje własne `id`, a wiersz
+    /// zmienia klucz. Zwraca `id`, gdy go nie zmieniono; łańcuch przepięć (krótki, najwyżej 4) jest przechodzony do końca.
+    static func currentId(_ access: RecordAccess, _ id: String) throws -> String {
+        var current = id
+        for _ in 0 ..< 4 {
+            guard let next = try access.meta(idMapPrefix + current) else { return current }
+            current = next
+        }
+        return current
+    }
+
     /// Po `PUT` albo akcji na terminie: rekord z odpowiedzi programu.
     func updated(_ op: OutboxOperation, response: JSONValue?) async throws {
         guard let type = op.recordType, let id = op.recordId else { return }
         try await store.write { access in
             let others = try Self.unsent(access, except: op, type: type, id: id)
-            let server = response.flatMap { ApiRecordMapping.record(type, from: $0, parentId: op.text("competitionId")) }
+            let server = response.flatMap { ApiRecordMapping.record(type, from: $0, parentId: RecordPaths.parentId(type, payload: op.payload)) }
             // Odpowiedź bez rekordu: program zwiększa wersję o jeden przy każdej zmianie; pełne pobranie poprawi resztę.
             let version = server?.version ?? ((op.baseVersion ?? 0) + 1)
             if let row = try access.get(type, id: id), !row.isDeleted {
@@ -50,6 +103,8 @@ struct RecordReconciler: Sendable {
 
     /// Zmienia `id` rekordu `from` na `to` w niewysłanych wierszach i operacjach.
     static func remap(_ access: RecordAccess, sentId: String?, type: RecordType, from: String, to: String, version: Int?) throws {
+        // Trening i nagranie dostają `id` od programu — ekran, który zapisał je pod starym `id`, odnajduje nowe przez `currentId`.
+        if type == .training || type == .trainingRecording { try access.setMeta(idMapPrefix + from, to) }
         let rows = try access.withState(.pending) + access.withState(.projected) + access.withState(.conflict)
         var rewritten: [StoredRecord] = []
         for row in rows where !(row.type == type && row.id == from) && row.body.contains(from) {
@@ -65,7 +120,7 @@ struct RecordReconciler: Sendable {
                 next.payload = current.payload.replacingValues(from, with: to)
                 if same {
                     next.recordId = to
-                    if current.kind.isChange { next.baseVersion = version }
+                    if current.kind.isChange || current.kind.isRecordingPut { next.baseVersion = version }
                 }
                 return next
             }
@@ -94,7 +149,7 @@ struct RecordReconciler: Sendable {
             try access.updateOperation(operation.id, expected: Set(OutboxState.allCases)) { current in
                 var next = current
                 next.recordId = id
-                if current.kind.isChange { next.baseVersion = version }
+                if current.kind.isChange || current.kind.isRecordingPut { next.baseVersion = version }
                 return next
             }
         }
@@ -120,8 +175,9 @@ struct ConflictDetector: Sendable {
     let now: @Sendable () -> Date
     let newId: @Sendable () -> String
 
+
     func editEdit(_ op: OutboxOperation, current: JSONValue?) async -> Detection {
-        var theirs = current
+        var theirs = current?.recordWithoutTrack(op)
         if theirs == nil || theirs == .null {
             switch await fetch(op) {
             case let .record(json): theirs = json
@@ -130,8 +186,8 @@ struct ConflictDetector: Sendable {
             }
         }
         guard let theirs, let type = op.recordType, let recordId = op.recordId else { return .failed(.badResponse) }
-        if op.payload.removing("competitionId").isSubset(of: theirs) { return .sameAsMine(theirs) }
-        let record = ApiRecordMapping.record(type, from: theirs, parentId: op.text("competitionId"))
+        if await matchesPayload(op, theirs: theirs) { return .sameAsMine(theirs) }
+        let record = await decode(op, theirs)
         return .found(Conflict(
             id: newId(), operationId: op.id, recordType: type, recordId: recordId, kind: .editEdit, mine: await mine(op),
             theirs: record.flatMap { try? RecordCodec.encodeString($0) }, theirsVersion: record?.version ?? theirs["version"]?.intValue, detectedAt: now()
@@ -159,9 +215,9 @@ struct ConflictDetector: Sendable {
         ))
     }
 
-    func deleteEdit(_ op: OutboxOperation, theirs: JSONValue) -> Detection {
+    func deleteEdit(_ op: OutboxOperation, theirs: JSONValue) async -> Detection {
         guard let type = op.recordType, let recordId = op.recordId else { return .failed(.badResponse) }
-        let record = ApiRecordMapping.record(type, from: theirs, parentId: op.text("competitionId"))
+        let record = await decode(op, theirs.recordWithoutTrack(op))
         return .found(Conflict(
             id: newId(), operationId: op.id, recordType: type, recordId: recordId, kind: .deleteEdit, mine: nil,
             theirs: record.flatMap { try? RecordCodec.encodeString($0) }, theirsVersion: record?.version ?? theirs["version"]?.intValue, detectedAt: now()
@@ -174,13 +230,17 @@ struct ConflictDetector: Sendable {
         case failed(ApiFailure)
     }
 
-    /// `GET` rekordu z programu.
+    /// `GET` rekordu z programu (nagranie — bez trasy; `GET …/recording` niesie `trackData`).
     func fetch(_ op: OutboxOperation) async -> Fetched {
-        guard let type = op.recordType, let id = op.recordId, let path = RecordPaths.item(type, id: id, parentId: op.text("competitionId")) else { return .gone }
+        guard let type = op.recordType, let id = op.recordId,
+              let path = RecordPaths.item(type, id: id, parentId: RecordPaths.parentId(type, payload: op.payload))
+        else { return .gone }
         switch await client.get(path) {
         case let .success(response):
-            guard let json = response.json, json.objectValue != nil else { return .failed(.badResponse) }
-            return .record(json)
+            // Nagranie ze skalą zapisu liczb (`24.60`) — trafia do magazynu i porównań jak w Androidzie.
+            let parsed = type == .trainingRecording ? response.scaledJSON : response.json
+            guard let json = parsed, json.objectValue != nil else { return .failed(.badResponse) }
+            return .record(json.recordWithoutTrack(op))
         case .failure(.notFound):
             return .gone
         case let .failure(failure):
@@ -188,8 +248,48 @@ struct ConflictDetector: Sendable {
         }
     }
 
+    /// Czy treść nagrania z wiersza (`op`) i rekord z programu (`theirs`) są takie same poza polami `ignored` (i polami tylko-odpowiedzi
+    /// oraz trasą) — w obie strony, więc dodatkowe pole po którejkolwiek stronie też jest różnicą.
+    func differsOnlyIn(_ op: OutboxOperation, theirs: JSONValue, ignored: [String]) async -> Bool {
+        guard let mine = await recordingRow(op) else { return false }
+        return RecordingCompare.differsOnlyIn(mine: mine.inputWithoutTrack(), theirs: theirs, ignored: ignored)
+    }
+
+    /// Rekord z programu jako rekord magazynu; nagranie potrzebuje konia i daty z treningu (`RecordingDto` ich nie niesie).
+    private func decode(_ op: OutboxOperation, _ json: JSONValue) async -> (any LocalRecord)? {
+        guard let type = op.recordType else { return nil }
+        let parent = RecordPaths.parentId(type, payload: op.payload)
+        if type == .trainingRecording {
+            let recording: LocalTrainingRecording? = try? await store.read { access in try RecordReconciler.recording(access, from: json, trainingId: parent) }
+            return recording.map { $0 as any LocalRecord }
+        }
+        return ApiRecordMapping.record(type, from: json, parentId: parent)
+    }
+
+    /// Program ma już moją treść. Treść nagrania leży w wierszu magazynu (operacja niesie tylko `trainingId`); trasa nie jest porównywana.
+    private func matchesPayload(_ op: OutboxOperation, theirs: JSONValue) async -> Bool {
+        if op.recordType == .trainingRecording {
+            guard let mine = await recordingRow(op) else { return false }
+            return RecordingCompare.matches(mine: mine, theirs: theirs)
+        }
+        // Pola pomocnicze operacji (zawody startu) nie należą do treści rekordu.
+        return op.payload.removing("competitionId").isSubset(of: theirs)
+    }
+
+    private func recordingRow(_ op: OutboxOperation) async -> LocalTrainingRecording? {
+        guard let id = op.recordId, let row = try? await store.get(.trainingRecording, id: id), !row.isDeleted else { return nil }
+        return try? row.record(as: LocalTrainingRecording.self)
+    }
+
     private func mine(_ op: OutboxOperation) async -> String? {
         guard let type = op.recordType, let id = op.recordId, let row = try? await store.get(type, id: id), !row.isDeleted else { return nil }
         return row.body
+    }
+}
+
+private extension JSONValue {
+    /// Rekord nagrania bez trasy; inne rodzaje bez zmian.
+    func recordWithoutTrack(_ op: OutboxOperation) -> JSONValue {
+        op.recordType == .trainingRecording ? withoutTrack() : self
     }
 }

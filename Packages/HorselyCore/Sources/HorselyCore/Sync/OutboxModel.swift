@@ -47,6 +47,16 @@ public enum OperationKind: String, Codable, Sendable, CaseIterable {
     /// `DELETE` rekordu dowolnego rodzaju (do kosza programu) po sprawdzeniu wersji.
     case deleteRecord = "DeleteRecord"
 
+    // 3.0 (decyzja A5)
+
+    /// Nagranie jazdy treningu: `PUT` całości — utworzenie bez `If-Match` (`baseVersion == nil`) albo zastąpienie z `If-Match: "<baseVersion>"`.
+    /// Treść operacji niesie tylko `trainingId` (część adresu); pola `RecordingInput` i punkty trasy wysyłka bierze z magazynu.
+    case putRecording = "PutRecording"
+    /// Ustawienia domyślne jazd: `PUT` z `If-Match` wersji ustawień (przy pierwszym zapisie `"0"`).
+    case putRideDefaults = "PutRideDefaults"
+    /// Parametry jazd konia: `PUT /horses/{id}` z pełnym `HorseInput` bieżącego konia i `rideProfile`, `If-Match` wersji konia.
+    case putHorseRideProfile = "PutHorseRideProfile"
+
     public var path: String {
         switch self {
         case .createVetVisit: "vet-visits"
@@ -66,12 +76,20 @@ public enum OperationKind: String, Codable, Sendable, CaseIterable {
         case .createHorse: "horses"
         case .updateRecord, .deleteRecord: ""
         case .rescheduleReminder: "reminders/{id}"
+        case .putRecording: "trainings/{trainingId}/recording"
+        case .putRideDefaults: "settings/ride-defaults"
+        case .putHorseRideProfile: "horses/{id}"
         }
     }
 
     public var isCreate: Bool { rawValue.hasPrefix("Create") }
     public var isReminderAction: Bool { self == .completeReminder || self == .dismissReminder }
-    public var isUpdate: Bool { self == .updateRecord || self == .rescheduleReminder }
+    /// Zmiana istniejącego rekordu (`PUT`): niesie `baseVersion`.
+    public var isUpdate: Bool { self == .updateRecord || self == .rescheduleReminder || self == .putRideDefaults || self == .putHorseRideProfile }
+    /// Nagranie jazdy (`PUT`): tworzy albo zastępuje zależnie od `baseVersion` operacji (`OutboxOperation.createsRecord`).
+    public var isRecordingPut: Bool { self == .putRecording }
+    /// Rodzaj dodany w 3.0 — wymaga programu z możliwością `trainingRecordings` (decyzja A6).
+    public var needsTrainingRecordings: Bool { self == .putRecording || self == .putRideDefaults || self == .putHorseRideProfile }
     public var isDelete: Bool { self == .deleteRecord }
     /// Zmiana albo usunięcie rekordu z programu — wykrywa konflikty.
     public var isChange: Bool { isUpdate || isDelete }
@@ -122,6 +140,9 @@ public enum OperationKind: String, Codable, Sendable, CaseIterable {
         case .updateRecord: "Zmiana"
         case .rescheduleReminder: "Przełożony termin"
         case .deleteRecord: "Usunięcie"
+        case .putRecording: "Nagranie jazdy"
+        case .putRideDefaults: "Ustawienia jazd"
+        case .putHorseRideProfile: "Parametry jazd konia"
         }
     }
 }
@@ -206,10 +227,18 @@ public struct OutboxOperation: Hashable, Sendable, Identifiable {
 
     /// Decyzja A6: załącznik treningu (`ownerType=Training`) czeka na aktualizację programu, dopóki ten nie ogłosi `trainingAttachments` —
     /// starszy program odrzuciłby go jako nieznany typ, więc operacja zostaje `Pending` i nie jest wysyłana (kolejka pokazuje
-    /// „Czeka na aktualizację programu”).
+    /// „Czeka na aktualizację programu”). To samo dotyczy nagrania jazdy, ustawień jazd i parametrów jazd konia
+    /// (`OperationKind.needsTrainingRecordings`) wobec możliwości `trainingRecordings`.
     public func waitsForProgramUpdate(_ program: ProgramCapabilities) -> Bool {
-        kind == .createAttachment && !program.trainingAttachments && text("ownerType") == AttachmentOwnerType.training.rawValue
+        (kind == .createAttachment && !program.trainingAttachments && text("ownerType") == AttachmentOwnerType.training.rawValue)
+            || (kind.needsTrainingRecordings && !program.trainingRecordings)
     }
+
+    /// Operacja powołuje do życia rekord (`Create…` albo `PutRecording` bez wersji bazowej) — zależne od niego czekają na jej wysyłkę.
+    public var createsRecord: Bool { kind.isCreate || (kind.isRecordingPut && baseVersion == nil) }
+
+    /// Zmiana istniejącego rekordu: zwykłe `PUT`/`DELETE` albo zastąpienie nagrania (`PutRecording` z wersją bazową).
+    public var changesRecord: Bool { kind.isChange || (kind.isRecordingPut && baseVersion != nil) }
 
     /// Pole tekstowe treści (np. `id` terminu, `competitionId` startu).
     public func text(_ key: String) -> String? { payload[key]?.stringValue }

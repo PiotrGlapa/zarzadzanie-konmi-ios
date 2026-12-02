@@ -130,6 +130,10 @@ extension RuleEngine {
             try s.check(EntryValidation.training(input, today: s.today))
             guard let old = try s.find(.training, id, as: LocalTraining.self) else { throw s.notFound("Training", id) }
             let updated = try training(s, input, id: id, old: old)
+            // Trening z nagraniem jazdy zachowuje konia i datę (nagranie ma je w swoich kolumnach) — jak `409 training-has-recording` serwera ([K] 3.2).
+            if updated.horseId != old.horseId || updated.trainingDate != old.trainingDate, try !s.ownerRecords(.trainingRecording, id).isEmpty {
+                throw s.conflict(.invalidState, Messages.trainingHasRecording)
+            }
             try Self.requireVersion(s, current: old.version, expected: expectedVersion)
             let saved = try s.replace(old: old, with: updated, primary: true)
             // Załączniki treningu idą za koniem treningu (jak przy notatce i wizytach).

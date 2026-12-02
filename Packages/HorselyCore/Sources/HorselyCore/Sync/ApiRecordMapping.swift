@@ -135,24 +135,55 @@ public enum ApiRecordMapping {
     }
 }
 
-/// Ścieżki zasobów programu (`/api/v1/…`) dla rekordów, które aplikacja zmienia i usuwa (`RecordPaths.kt`). Start zawodów leży
-/// pod zawodami — potrzebny jest ich `id` (pole `competitionId` w treści operacji).
+/// Ścieżki zasobów programu (`/api/v1/…`, od 3.0 przy `apiV3` — `/api/v3/…`) dla rekordów, które aplikacja zmienia i usuwa
+/// (`RecordPaths.kt`). Start zawodów leży pod zawodami, a nagranie jazdy pod treningiem — potrzebny jest `id` rodzica; niesie go
+/// treść operacji w polu `parentKey` (`competitionId`, `trainingId`).
 public enum RecordPaths {
     static let collections: [RecordType: String] = [
         .horse: "horses", .contact: "contacts", .vetVisit: "vet-visits", .farrierVisit: "farrier-visits", .physioVisit: "physio-visits",
         .specialistVisit: "specialist-visits", .competition: "competitions", .purchase: "purchases", .note: "notes", .training: "trainings",
         .reminder: "reminders", .attachment: "attachments",
+        // Parametry jazd konia to część zasobu konia (`rideProfile` w `HorseInput`), więc ścieżka jest ta sama.
+        .horseRideProfile: "horses",
     ]
 
-    /// Ścieżka rekordu; `nil` dla rodzaju bez zapisu w API albo startu bez zawodów.
+    /// Ścieżka ustawień domyślnych jazd (jeden zasób, bez `id`).
+    public static let rideDefaults = "settings/ride-defaults"
+
+    /// Pole treści operacji z `id` rodzica rekordu: zawody startu, trening nagrania; `nil` dla rodzajów bez rodzica w adresie.
+    public static func parentKey(_ type: RecordType?) -> String? {
+        switch type {
+        case .competitionStart?: "competitionId"
+        case .trainingRecording?: "trainingId"
+        default: nil
+        }
+    }
+
+    /// `id` rodzica z treści operacji (`competitionId` startu, `trainingId` nagrania).
+    public static func parentId(_ type: RecordType?, payload: JSONValue) -> String? {
+        payload[parentKey(type) ?? "competitionId"]?.stringValue
+    }
+
+    /// `trainings/{trainingId}/recording` — jedno nagranie na trening, więc `id` nagrania nie wchodzi do adresu.
+    public static func recording(trainingId: String) -> String { "trainings/\(trainingId)/recording" }
+
+    /// Ścieżka rekordu; `nil` dla rodzaju bez zapisu w API albo rekordu bez rodzica w adresie (start bez zawodów, nagranie bez treningu).
     public static func item(_ type: RecordType, id: String, parentId: String? = nil) -> String? {
-        if type == .competitionStart { return parentId.map { "competitions/\($0)/starts/\(id)" } }
-        return collections[type].map { "\($0)/\(id)" }
+        switch type {
+        case .competitionStart: return parentId.map { "competitions/\($0)/starts/\(id)" }
+        case .trainingRecording: return parentId.map { recording(trainingId: $0) }
+        case .rideDefaults: return id == LocalRideDefaults.ID ? rideDefaults : nil
+        default: return collections[type].map { "\($0)/\(id)" }
+        }
     }
 
     public static func create(_ type: RecordType, parentId: String? = nil) -> String? {
-        if type == .competitionStart { return parentId.map { "competitions/\($0)/starts" } }
-        return collections[type]
+        switch type {
+        case .competitionStart: return parentId.map { "competitions/\($0)/starts" }
+        case .trainingRecording: return parentId.map { recording(trainingId: $0) }
+        case .rideDefaults, .horseRideProfile: return nil
+        default: return collections[type]
+        }
     }
 
     /// Czy aplikacja zapisuje ten rodzaj rekordu w programie (słowniki — nie, zakres 1.x).

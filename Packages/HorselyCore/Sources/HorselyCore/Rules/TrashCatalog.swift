@@ -90,6 +90,7 @@ public enum TrashCatalog {
             return ("Start \(day.map(date) ?? ""): \(competition?.name ?? "")", start.horseId)
         case let reminder as LocalReminder: return ("Termin \(date(reminder.dueDate)): \(reminder.title)", reminder.horseId)
         case let attachment as LocalAttachment: return ("Załącznik: \(attachment.fileName)", attachment.horseId)
+        case let recording as LocalTrainingRecording: return ("Nagranie jazdy \(date(recording.trainingDate))", recording.horseId)
         default: return (record.recordType.rawValue, nil)
         }
     }
