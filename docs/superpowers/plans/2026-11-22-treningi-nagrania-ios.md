@@ -298,9 +298,9 @@
 **Interfaces:**
 - Produces: `struct RideStats` (pola [PLAN-A] Task 16), `enum RideStatsCalculator { static let algorithmVersion = 1; static func compute(track:endedAtMillis:params:) -> RideStats }`, `enum GaitBands`, `JumpAnchorFilter` (reguła kotwicy z README `ride-stats` / decyzji Androida). **Algorytm z README Androida, nie z [PLAN-A]**: okna domknięte z prawej `(5k, 5k+5]` (poprawka R19), luka GPS > ~10 s = postój.
 
-- [ ] **Step 1: Testy** — ręczne asercje [PLAN-A] Task 16 Step 1 (wszystkie osiem) i `RideStatsGoldenTests` parametryzowany po katalogach `golden/ride-stats` (pole po polu, liczby ze skalą).
-- [ ] **Step 2:** Push testów → CI FAIL. **Step 3:** Implementacja → PASS (wszystkie przypadki).
-- [ ] **Step 4: Commit** — `feat(core): statystyki jazdy i rozpoznanie chodow v1 zgodne z Androidem`
+- [x] **Step 1: Testy** — ręczne asercje [PLAN-A] Task 16 Step 1 (wszystkie osiem) i `RideStatsGoldenTests` parametryzowany po katalogach `golden/ride-stats` (pole po polu, liczby ze skalą).
+- [x] **Step 2:** Push testów → CI FAIL. **Step 3:** Implementacja → PASS (wszystkie przypadki).
+- [x] **Step 4: Commit** — `feat(core): statystyki jazdy i rozpoznanie chodow v1 zgodne z Androidem`
 
 ### Task 19: Przycinanie i przeliczenie = [PLAN-A] Task 17
 
