@@ -115,7 +115,7 @@ struct EntryDetailView: View {
         }
         .sheet(item: $editing) { model in
             EntryFormView(model: model) { saved, _ in
-                banner = BannerMessage(text: tr("entry_updated")) { Task { try? await environment.entries.undo(saved.undo) } }
+                banner = BannerMessage(text: tr("entry_updated"), saved: saved, entries: environment.entries)
             }
             .environment(environment)
         }
@@ -157,7 +157,7 @@ struct EntryDetailView: View {
         let id = route.id
         Task {
             if let saved = (try? await environment.entries.delete(type, id: id))?.saved {
-                environment.router.banner = BannerMessage(text: tr("entry_deleted")) { Task { try? await environment.entries.undo(saved.undo) } }
+                environment.router.banner = BannerMessage(text: tr("entry_deleted"), saved: saved, entries: environment.entries)
                 dismiss()
             }
         }

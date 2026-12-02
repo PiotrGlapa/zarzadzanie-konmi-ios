@@ -16,6 +16,9 @@ enum OnlineWrites {
     struct Applied {
         var steps: [UndoStep] = []
         var operationIds: [String] = []
+        /// „Cofnij” jest możliwe. `false`, gdy usunięcie wycofało operacje z kolejki (z ich plikami) albo skasowało niewysłaną trasę nagrania —
+        /// przywrócenie wierszy nie przywróciłoby ich, więc wynik nie oferuje cofnięcia (FR-M-UI-05; Android nie cofa usunięcia online).
+        var undoable = true
     }
 
     static func apply(_ saved: RuleSaved, hint: OnlineHint, access: RecordAccess, now: Date, includePhoto: Bool = false) throws -> Applied {
@@ -33,6 +36,7 @@ enum OnlineWrites {
                 dropped += OperationCoalescer.drop(type: write.record.recordType, recordId: write.record.id, queue: queue)
             }
             dropped += OperationCoalescer.dropAttachments(ownerId: primary.record.id, queue: queue)
+            if !dropped.isEmpty { applied.undoable = false }
             for id in dropped {
                 try access.deleteOperation(id).files.forEach(OutboxProcessor.release)
             }
@@ -44,7 +48,11 @@ enum OnlineWrites {
             applied.steps.append(UndoStep(type: type, id: id, previous: previous))
             if write.deletedAt != nil {
                 // Usunięcie w trybie online: rekord (i zależne z tej samej partii) znika z telefonu; kosz prowadzi program.
-                if previous != nil && (write.primary || (deletedBatch != nil && write.deletionBatchId == deletedBatch)) { try access.deleteHard(type, id: id) }
+                if previous != nil && (write.primary || (deletedBatch != nil && write.deletionBatchId == deletedBatch)) {
+                    // Trasa niewysłanego nagrania istnieje tylko w telefonie — znika razem z wierszem, więc cofnięcie nie jest możliwe.
+                    if type == .trainingRecording, previous?.syncState.isUnsent == true, try access.track(recordingId: id) != nil { applied.undoable = false }
+                    try access.deleteHard(type, id: id)
+                }
                 if write.primary, let previous {
                     let base = previous.syncState.isUnsent ? previous.baseVersion : previous.version
                     if let operation = operation(.deleteRecord, record: write.record, previous: previous, baseVersion: base, access: access, now: now, includePhoto: includePhoto) {
@@ -141,6 +149,8 @@ enum OnlineWrites {
                 applied.operationIds.append(operation.id)
             }
         case let .cancel(removed):
+            // Utworzenie i usunięcie zniosły się — operacje znikają z kolejki, więc usunięcia nie da się cofnąć.
+            applied.undoable = false
             for id in removed {
                 let result = try access.deleteOperation(id, allowed: Set(OutboxState.allCases))
                 result.files.forEach(OutboxProcessor.release)

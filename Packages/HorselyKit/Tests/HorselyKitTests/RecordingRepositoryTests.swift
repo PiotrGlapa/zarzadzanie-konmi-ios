@@ -655,6 +655,57 @@ struct RecordingRepositoryTests {
         #expect(try await setup.store.track(recordingId: recordingId) == nil)
     }
 
+    @Test func onlineDeleteThatDropsAQueuedAttachmentOffersNoUndo() async throws {
+        let setup = try makeSetup()
+        try await seedTraining(setup)
+        let filePath = try await enqueueTrainingAttachment(setup)
+        let entries = EntryRepository(store: setup.store, dates: FixedDateProvider(today: LocalDate(year: 2026, month: 9, day: 28)!), mode: { .online })
+
+        let saved = try #require(try await entries.delete(.training, id: "t1").saved)
+
+        #expect(!saved.undo.isAvailable, "wycofana operacja i jej plik nie wróciłyby po „Cofnij”")
+        #expect(try await entries.undo(saved.undo) == false)
+        #expect(try await setup.store.get(.training, id: "t1") == nil, "nic nie zostaje przywrócone")
+        #expect(try await operations(setup).map(\.kind) == [.deleteRecord])
+        #expect(!FileManager.default.fileExists(atPath: filePath))
+    }
+
+    @Test func onlineDeleteOfATrainingWithAnUnsentRecordingOffersNoUndo() async throws {
+        let setup = try makeSetup()
+        try await seedTraining(setup)
+        let recordingId = try await setup.repository.create(trainingId: "t1", recording: try sample(), track: track)
+        // Operacja nagrania już w drodze — nic nie wypada z kolejki, ale trasa (jedyna kopia) znika z wierszem.
+        let put = try #require(try await operations(setup).first)
+        try await setup.store.writeQuietly { access in
+            try access.updateOperation(put.id, expected: [.pending]) { current in
+                var next = current
+                next.state = .sending
+                return next
+            }
+        }
+        let entries = EntryRepository(store: setup.store, dates: FixedDateProvider(today: LocalDate(year: 2026, month: 9, day: 28)!), mode: { .online })
+
+        let saved = try #require(try await entries.delete(.training, id: "t1").saved)
+
+        #expect(!saved.undo.isAvailable)
+        #expect(try await entries.undo(saved.undo) == false)
+        #expect(try await setup.store.get(.trainingRecording, id: recordingId) == nil)
+    }
+
+    @Test func onlineDeleteWithoutQueuedOperationsCanStillBeUndone() async throws {
+        let setup = try makeSetup()
+        try await seedTraining(setup)
+        let entries = EntryRepository(store: setup.store, dates: FixedDateProvider(today: LocalDate(year: 2026, month: 9, day: 28)!), mode: { .online })
+
+        let saved = try #require(try await entries.delete(.training, id: "t1").saved)
+
+        #expect(saved.undo.isAvailable)
+        #expect(try await operations(setup).map(\.kind) == [.deleteRecord])
+        #expect(try await entries.undo(saved.undo) == true)
+        #expect(try await setup.store.get(.training, id: "t1")?.syncState == .synced)
+        #expect(try await operations(setup).isEmpty)
+    }
+
     @Test func onlineDeleteOfATrainingLeavesARecordingAlreadyInFlight() async throws {
         let setup = try makeSetup()
         try await seedTraining(setup)

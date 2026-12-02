@@ -69,7 +69,7 @@ struct ReminderDetailView: View {
         }
         .sheet(isPresented: $editing) {
             ReminderFormView(reminder: reminder, horseId: nil) { saved in
-                banner = BannerMessage(text: tr("entry_updated")) { Task { try? await environment.entries.undo(saved.undo) } }
+                banner = BannerMessage(text: tr("entry_updated"), saved: saved, entries: environment.entries)
             }
         }
         .sheet(isPresented: $postponing) { postponeSheet(reminder) }
@@ -177,7 +177,7 @@ struct ReminderDetailView: View {
     private func delete(_ reminder: ReminderItem) {
         Task {
             if let saved = (try? await environment.reminders.delete(id: reminder.id))?.saved {
-                environment.router.banner = BannerMessage(text: tr("reminder_deleted")) { Task { try? await environment.entries.undo(saved.undo) } }
+                environment.router.banner = BannerMessage(text: tr("reminder_deleted"), saved: saved, entries: environment.entries)
                 dismiss()
             }
         }
@@ -202,6 +202,14 @@ struct BannerMessage: Equatable {
     init(text: String, undo: (() -> Void)? = nil) {
         self.text = text
         self.undo = undo
+    }
+
+    /// Komunikat po zapisie albo usunięciu: „Cofnij” tylko wtedy, gdy repozytorium je oferuje (`EntryUndo.isAvailable` — usunięcie online,
+    /// które wycofało operacje z kolejki albo niewysłaną trasę nagrania, jest bez cofnięcia).
+    init(text: String, saved: EntrySaved, entries: EntryRepository) {
+        self.text = text
+        let undo = saved.undo
+        self.undo = undo.isAvailable ? { Task { try? await entries.undo(undo) } } : nil
     }
 
     static func == (lhs: BannerMessage, rhs: BannerMessage) -> Bool { lhs.id == rhs.id }

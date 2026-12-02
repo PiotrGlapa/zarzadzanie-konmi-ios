@@ -39,10 +39,13 @@ public struct EntryUndo: Sendable {
     let steps: [UndoStep]
     /// Tryb online: operacje kolejki tego zapisu — „Cofnij” usuwa je, dopóki wysyłka się nie zaczęła.
     var operationIds: [String] = []
+    /// Czy „Cofnij” jest możliwe. Tryb online: `false`, gdy usunięcie wycofało operacje z kolejki albo skasowało niewysłaną trasę nagrania
+    /// (przywrócenie wierszy by ich nie przywróciło) — ekran pokazuje wtedy komunikat bez „Cofnij”.
+    public internal(set) var isAvailable = true
 
     /// Kilka zapisów cofanych razem (kowal „Kilka koni”, start z nowymi zawodami).
     public static func combine(_ undos: [EntryUndo]) -> EntryUndo {
-        EntryUndo(steps: undos.flatMap(\.steps), operationIds: undos.flatMap(\.operationIds))
+        EntryUndo(steps: undos.flatMap(\.steps), operationIds: undos.flatMap(\.operationIds), isAvailable: undos.allSatisfy(\.isAvailable))
     }
 }
 
@@ -114,7 +117,7 @@ public final class EntryRepository: Sendable {
                 return .rejected(problem)
             case let .saved(saved) where online:
                 let applied = try OnlineWrites.apply(saved, hint: hint, access: access, now: moment)
-                let undo = EntryUndo(steps: applied.steps, operationIds: applied.operationIds)
+                let undo = EntryUndo(steps: applied.steps, operationIds: applied.operationIds, isAvailable: applied.undoable)
                 return .saved(EntrySaved(record: saved.record, effects: saved.effects, warnings: saved.warnings, batchId: saved.batchId, undo: undo))
             case let .saved(saved):
                 var steps: [UndoStep] = []
@@ -135,6 +138,7 @@ public final class EntryRepository: Sendable {
     /// `false` — w trybie online wysyłka już się zaczęła i cofnięcie jest niedostępne.
     @discardableResult
     public func undo(_ undo: EntryUndo) async throws -> Bool {
+        guard undo.isAvailable else { return false }
         try await store.write { access in
             for id in undo.operationIds {
                 if let operation = try access.operation(id), operation.state != .pending { return false }
