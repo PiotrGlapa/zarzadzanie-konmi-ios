@@ -16,3 +16,9 @@ Nie edytuj tych plików ręcznie. Po zmianie w Androidzie skopiuj je ponownie i 
 
 Skopiowane bez zmian (bajt w bajt, `cmp`) z `core/src/test/resources/golden/zk-track/` Androida 3.0.2 (gałąź `007-treningi-nagrania`, commit
 `d001659`): `krotka.json`, `krotka.b64`, `README.md` (umowa formatu `zk-track/1`). Czyta je `ZkTrackTests`.
+
+## `golden/ride-stats/` (statystyki jazdy i chody, algorytm v1)
+
+Skopiowane bez zmian (bajt w bajt, sha256 i id obiektu Git) z `core/src/test/resources/golden/ride-stats/` Androida 3.0.2 (gałąź
+`007-treningi-nagrania`, commit `d001659`): `README.md` (umowa algorytmu) oraz `input.json` i `expected.json` ośmiu przypadków. Czyta je
+`RideStatsGoldenTests`.
