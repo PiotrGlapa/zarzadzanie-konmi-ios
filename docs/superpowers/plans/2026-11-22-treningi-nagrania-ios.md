@@ -267,7 +267,7 @@
 
 - [x] **Step 1: Testy** — `activityStartsUpdatesAndEndsWithRide` (udawany prezenter), `pauseIntentPausesController`; migawki ekranu blokady i Dynamic Island (kompaktowy, rozwinięty).
 - [x] **Step 2:** Implementacja; push → PASS (kompilacja z nowym celem).
-- [ ] **Step 3:** `gh workflow run release.yml -f group=Deweloper` → przebieg zielony, oba rozszerzenia podpisane (podsumowanie przebiegu).
+- [x] **Step 3:** `gh workflow run release.yml -f group=Deweloper` → przebieg zielony, oba rozszerzenia podpisane (podsumowanie przebiegu).
 - [x] **Step 4: Commit** — `feat(ride): Live Activity z pauza i zakonczeniem jazdy`
 
 ### Task 17: Start, ekran nagrywania, pasek, odzyskiwanie, aparat = [PLAN-A] Task 15
@@ -282,7 +282,7 @@
 
 - [x] **Step 1: Testy** — `startFromHorseTabPreselectsHorse`, `wearHintSkippedAfterDoNotShowAgain`, `locationDeniedShowsExplanationWithSettingsButton`, `bannerVisibleWhileRecording`, `recoveryAlertShowsHorseTimeDistance` (logika w `RideStartPolicy` + migawki ekranu nagrywania i alertu).
 - [x] **Step 2:** Implementacja; push → PASS.
-- [ ] **Step 3:** Kompilacja częściowa „Deweloper”; lista dla właściciela: 10 min jazdy z zablokowanym ekranem, pauza z ekranu blokady, zamknięcie przesunięciem i odzyskanie.
+- [x] **Step 3:** Kompilacja częściowa „Deweloper”; lista dla właściciela: 10 min jazdy z zablokowanym ekranem, pauza z ekranu blokady, zamknięcie przesunięciem i odzyskanie.
 - [x] **Step 4: Commit** — `feat(ride): start nagrywania, ekran jazdy, pasek i odzyskiwanie`
 
 ---
@@ -319,9 +319,9 @@
 - Modify: `HorselyCore/Sync/OutboxModel.swift` (`OperationKind.putRecording`, `.putRideDefaults`, `.putHorseRideProfile` — A5), `Sync/OperationCoalescer.swift`, `HorselyKit/Outbox/{OutboxProcessor,ConflictResolver}.swift` (A6, A9), mapowanie błędu `training-has-recording` → „Trening ma nagranie jazdy — usuń nagranie, aby zmienić konia lub datę.”, `Repositories/TrashRepository.swift` (kosz treningu z nagraniem)
 - Test: `HorselyCore/Tests/HorselyCoreTests/RecordingQueueTests.swift`, `HorselyKit/Tests/HorselyKitTests/RecordingRepositoryTests.swift`
 
-- [ ] **Step 1: Testy** — lista [PLAN-A] Task 18 Step 1 (zależność od treningu, `If-Match`, konflikt z porównaniem podsumowań, ponowienie konfliktu samej pogody, `trainingHasRecordingMapsToNeedsFix`, wstrzymanie bez `trainingRecordings`, kosz w trybie samodzielnym).
-- [ ] **Step 2:** Implementacja; push → PASS.
-- [ ] **Step 3: Commit** — `feat(trainings): nagranie jazdy w kolejce, konfliktach i trybie samodzielnym`
+- [x] **Step 1: Testy** — lista [PLAN-A] Task 18 Step 1 (zależność od treningu, `If-Match`, konflikt z porównaniem podsumowań, ponowienie konfliktu samej pogody, `trainingHasRecordingMapsToNeedsFix`, wstrzymanie bez `trainingRecordings`, kosz w trybie samodzielnym).
+- [x] **Step 2:** Implementacja; push → PASS.
+- [x] **Step 3: Commit** — `feat(trainings): nagranie jazdy w kolejce, konfliktach i trybie samodzielnym`
 
 ### Task 21: Zakończenie jazdy, formularz, przycinanie i zapis = [PLAN-A] Task 19
 
