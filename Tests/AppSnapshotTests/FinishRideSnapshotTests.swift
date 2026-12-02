@@ -120,7 +120,8 @@ final class FinishRideFlowLogicTests: XCTestCase {
         let dictionary = try await env.entries.allDictionaryItems()
         let grom = try XCTUnwrap(horses.first { $0.name == "Grom" }?.id)
         let teren = try XCTUnwrap(dictionary.first { $0.dictionaryType == .trainingType && $0.value == "Teren" }?.id)
-        let anna = try XCTUnwrap(try await env.entries.saveContact(ContactInput(name: "Anna Nowak", types: [.rider])).saved?.record?.id)
+        let contact = try await env.entries.saveContact(ContactInput(name: "Anna Nowak", types: [.rider]))
+        let anna = try XCTUnwrap(contact.saved?.record?.id)
         var last = TrainingInput()
         last.horseId = grom
         last.trainingDate = LocalDate("2026-09-08")
