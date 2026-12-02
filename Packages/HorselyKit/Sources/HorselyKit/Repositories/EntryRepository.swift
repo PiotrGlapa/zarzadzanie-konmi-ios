@@ -135,11 +135,11 @@ public final class EntryRepository: Sendable {
     }
 
     /// Cofnięcie ostatniego zapisu („Cofnij” w komunikacie „Zapisano”).
-    /// `false` — w trybie online wysyłka już się zaczęła i cofnięcie jest niedostępne.
+    /// `false` — w trybie online wysyłka już się zaczęła albo usunięcie wycofało operacje (`EntryUndo.isAvailable`) i cofnięcie jest niedostępne.
     @discardableResult
     public func undo(_ undo: EntryUndo) async throws -> Bool {
         guard undo.isAvailable else { return false }
-        try await store.write { access in
+        return try await store.write { access in
             for id in undo.operationIds {
                 if let operation = try access.operation(id), operation.state != .pending { return false }
             }
