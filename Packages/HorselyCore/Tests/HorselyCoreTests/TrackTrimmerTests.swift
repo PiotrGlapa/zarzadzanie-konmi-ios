@@ -393,6 +393,80 @@ import Testing
         #expect(trimmed.thresholdsDiffer(current: params.thresholds))
     }
 
+    // MARK: - Skrajne czasy (uszkodzone dane z serwera albo kopii)
+
+    @Test(arguments: [Int64.min, Int64.min + 1])
+    func extremeStartTimeIsRejectedByTrimAndRecalculatedInsteadOfTrapping(t0: Int64) throws {
+        let healthy = track(RideFixtures.ride((100, 5.0)))
+        let original = try recording(for: healthy, endedAtMillis: at(100))
+        let broken = Track(startedAtMillis: t0, points: healthy.points, pauses: [])
+        // Komunikat, który Android daje w `trim` po zawinięciu odejmowania (ujemny czas aktywny).
+        let badRange = TrackTrimError("Przycięcie zostawia mniej niż sekundę nagrania — wybierz mniejszy zakres.")
+
+        #expect(throws: badRange) { try trim(broken, at(100), 0, 0) }
+        #expect(throws: badRange) { try trim(broken, at(100), 10, 10) }
+        #expect(throws: badRange) { try original.recalculated(track: broken, params: params) }
+        #expect(throws: badRange) { try original.trimmed(track: broken, cutStartSeconds: 10, cutEndSeconds: 0, params: params) }
+    }
+
+    /// Bezpośrednie wywołanie kalkulatora (np. podgląd) daje to samo co Android: czas 0 i brak odcinków, a dystans z punktów.
+    @Test(arguments: [Int64.min, Int64.min + 1])
+    func computeWithExtremeStartTimeGivesZeroTimeLikeAndroid(t0: Int64) {
+        let points = RideFixtures.ride((100, 5.0)).filter { $0.tMillis < at(10) || $0.tMillis >= at(20) }
+        var broken = track(points, pauses: [Pause(startMillis: at(10), endMillis: at(20))])
+        broken.startedAtMillis = t0
+
+        let stats = RideStatsCalculator.compute(track: broken, endedAtMillis: at(100), params: params)
+
+        #expect(stats.totalSeconds == 0)
+        #expect(stats.movingSeconds == 0)
+        #expect(stats.stoppedSeconds == 0)
+        #expect(stats.pausedSeconds == 10)
+        #expect(stats.walkSeconds == 0 && stats.trotSeconds == 0 && stats.canterSeconds == 0)
+        #expect(stats.distanceMeters == 124, "9 s przed pauzą i 80 s po niej")
+        #expect(stats.avgMovingSpeedKmh == nil)
+        #expect(stats.maxSpeedKmh == nil)
+        #expect(stats.segments.isEmpty)
+        #expect(text(stats.loadPoints) == "0.0")
+    }
+
+    /// Punkty odległe w czasie o więcej niż `Int64` — trasa przechodzi przez `zk-track/1`, a punkt pośredni ze złą dokładnością
+    /// nie przesuwa kotwicy, więc filtr skoków odejmuje czasy z dwóch końców zakresu.
+    @Test func computeSurvivesPointTimesFurtherApartThanInt64() throws {
+        let ride = RideFixtures.ride((1, 5.0))
+        var first = ride[0]
+        first.tMillis = Int64.min + 1
+        var poor = ride[0]
+        poor.tMillis = -1
+        poor.hAccM = 100.0
+        var broken = track([first, poor, ride[0], ride[1]])
+        broken.startedAtMillis = Int64.min
+        let decoded = try ZkTrack.decode(ZkTrack.encode(broken))
+        #expect(decoded.startedAtMillis == Int64.min)
+        #expect(decoded.points.map(\.tMillis) == [Int64.min + 1, -1, at(0), at(1)])
+
+        let stats = RideStatsCalculator.compute(track: decoded, endedAtMillis: at(1), params: params)
+
+        #expect(stats.totalSeconds == 0)
+        #expect(stats.distanceMeters == 0, "dwa „skoki wstecz” — trzeci punkt jest nową kotwicą bez dystansu")
+        #expect(stats.segments.isEmpty)
+    }
+
+    /// Pauza dłuższa niż `Int64` ms: sumy zawijają się jak w Kotlinie, więc czas po pauzie wychodzi poprawnie, a `pausedSeconds`
+    /// to ta sama (bezsensowna) liczba co po `Long.toInt()` w Androidzie.
+    @Test func computeWithPauseLongerThanInt64KeepsTheRemainingTime() {
+        var broken = track(RideFixtures.ride((100, 5.0)), pauses: [Pause(startMillis: Int64.min, endMillis: at(95))])
+        broken.startedAtMillis = Int64.min
+
+        let stats = RideStatsCalculator.compute(track: broken, endedAtMillis: at(100), params: params)
+
+        #expect(stats.totalSeconds == 5)
+        #expect(stats.walkSeconds == 5)
+        #expect(stats.distanceMeters == 7)
+        #expect(stats.pausedSeconds == -1_015_913_112)
+        #expect(stats.segments.map(\.gait) == [.walk])
+    }
+
     // MARK: - Chwile w pełnych milisekundach
 
     @Test func epochMillisFloorsLikeJavaInstant() throws {

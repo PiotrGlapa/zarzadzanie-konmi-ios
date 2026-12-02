@@ -41,6 +41,12 @@ public struct TrackTrimError: Error, Sendable, Equatable {
     static let negativeCut = TrackTrimError("Przycięcie nie może być ujemne.")
     static let cutTooLong = TrackTrimError("Przycięcie zostawia mniej niż sekundę nagrania — wybierz mniejszy zakres.")
 
+    /// Zakres `[początek trasy, koniec nagrania]` niemieszczący się w `Int64` ms (uszkodzone `t0` z serwera albo kopii). Android
+    /// zawija takie odejmowanie, a Swift przerwałby program; błąd ma komunikat, który Android daje wtedy w `trim`.
+    static func checkSpan(from start: Int64, to end: Int64) throws {
+        guard !end.subtractingReportingOverflow(start).overflow else { throw cutTooLong }
+    }
+
     static func tooFewPoints(_ count: Int) -> TrackTrimError {
         TrackTrimError("Nagranie musi mieć co najmniej 2 punkty trasy (jest \(count)).")
     }
@@ -64,12 +70,14 @@ public enum TrackTrimmer {
     ///   przycinane do zakresu;
     /// - punkty i pauzy poza pierwotnym `[początek trasy, endedAtMillis]` także odpadają.
     ///
-    /// Rzuca `TrackTrimError`, gdy któreś cięcie jest ujemne albo cięcia razem nie zostawiają ani jednej sekundy aktywnej.
+    /// Rzuca `TrackTrimError`, gdy któreś cięcie jest ujemne, cięcia razem nie zostawiają ani jednej sekundy aktywnej albo odstęp
+    /// między początkiem trasy a `endedAtMillis` nie mieści się w `Int64`.
     /// Czy zostało dość punktów, sprawdza dopiero `Recording.recalculated` (co najmniej 2).
     public static func trim(track: Track, endedAtMillis: Int64, cutStartSeconds: Int, cutEndSeconds: Int) throws -> TrimResult {
         guard cutStartSeconds >= 0, cutEndSeconds >= 0 else { throw TrackTrimError.negativeCut }
         guard cutStartSeconds <= maxSeconds, cutEndSeconds <= maxSeconds else { throw TrackTrimError.cutTooLong }
         let start = track.startedAtMillis
+        try TrackTrimError.checkSpan(from: start, to: endedAtMillis)
         let pauses = normalizePauses(track.pauses, start: start, end: endedAtMillis, keepEmpty: false)
         let totalActive = endedAtMillis - start - pauses.reduce(Int64(0)) { $0 + ($1.endMillis - $1.startMillis) }
         let cutStartMs = Int64(cutStartSeconds) * 1000
@@ -115,11 +123,14 @@ public extension Recording {
     /// czasy i tożsamość nagrania zostają bez zmian; koniec nagrania do obliczeń to `endedAt` (pełne milisekundy). `trackData` jest
     /// zerowane — stara zawartość nie pasowałaby do nowych punktów, a zapis na serwer składa ją z magazynu tras (`toInput`).
     ///
-    /// Rzuca `TrackTrimError`, gdy `track` ma mniej niż 2 punkty: takiego nagrania serwer nie przyjmie (`pointCount ≥ 2`), więc
-    /// wywołujący (ekran przycinania) ma nie zapisywać wyniku i pokazać użytkownikowi, że przycięcie jest zbyt duże.
+    /// Rzuca `TrackTrimError`, gdy `track` ma mniej niż 2 punkty (takiego nagrania serwer nie przyjmie, `pointCount ≥ 2`) albo
+    /// odstęp między początkiem trasy a `endedAt` nie mieści się w `Int64` — wywołujący (ekran przycinania) ma nie zapisywać
+    /// wyniku i pokazać użytkownikowi błąd.
     func recalculated(track: Track, params: EffectiveRideParameters) throws -> Recording {
         guard track.points.count >= 2 else { throw TrackTrimError.tooFewPoints(track.points.count) }
-        let stats = RideStatsCalculator.compute(track: track, endedAtMillis: InstantText.epochMillis(endedAt), params: params)
+        let endedAtMillis = InstantText.epochMillis(endedAt)
+        try TrackTrimError.checkSpan(from: track.startedAtMillis, to: endedAtMillis)
+        let stats = RideStatsCalculator.compute(track: track, endedAtMillis: endedAtMillis, params: params)
         var result = self
         result.totalSeconds = stats.totalSeconds
         result.movingSeconds = stats.movingSeconds

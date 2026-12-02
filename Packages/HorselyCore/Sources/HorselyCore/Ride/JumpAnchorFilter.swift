@@ -53,7 +53,7 @@ struct JumpAnchorFilter {
             anchorAt(p)
             return .anchored
         }
-        let seconds = Double(p.tMillis - prev.tMillis) / 1000.0
+        let seconds = Double(p.tMillis &- prev.tMillis) / 1000.0 // zawija się jak w Kotlinie (uszkodzone czasy)
         let meters = haversineMeters(prev.lat, prev.lon, p.lat, p.lon)
         if seconds > 0.0 && meters / seconds * Self.kmhPerMs <= Self.maxJumpKmh {
             lastRejected = nil
@@ -82,7 +82,7 @@ struct JumpAnchorFilter {
 
     /// Czy przejście z `from` do `to` ma prędkość najwyżej 70 km/h (punkty spójne ze sobą).
     private func isConsistent(from: TrackPoint, to: TrackPoint) -> Bool {
-        let seconds = Double(to.tMillis - from.tMillis) / 1000.0
+        let seconds = Double(to.tMillis &- from.tMillis) / 1000.0
         return seconds > 0.0 && haversineMeters(from.lat, from.lon, to.lat, to.lon) / seconds * Self.kmhPerMs <= Self.maxJumpKmh
     }
 }

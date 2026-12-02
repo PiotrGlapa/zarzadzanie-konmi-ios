@@ -120,7 +120,7 @@ public enum RideStatsCalculator {
             sums.reserveCapacity(merged.count + 1)
             var sum: Int64 = 0
             for pause in merged {
-                sum += pause.endMillis - pause.startMillis
+                sum &+= pause.endMillis &- pause.startMillis
                 sums.append(sum)
             }
             prefix = sums
@@ -141,12 +141,15 @@ public enum RideStatsCalculator {
     }
 
     /// Statystyki i odcinki chodów nagrania `track` zakończonego w `endedAtMillis`, z progami i wagami `params`.
+    ///
+    /// Działania na czasach zawijają się jak `Long` w Kotlinie (`&-`, `&+`): trasa z uszkodzonym, skrajnym `t0` nie przerywa programu,
+    /// tylko daje wynik jak w Androidzie (czas 0, bez odcinków).
     public static func compute(track: Track, endedAtMillis: Int64, params: EffectiveRideParameters) -> RideStats {
         let start = track.startedAtMillis
         let pauses = Pauses(normalizePauses(track.pauses, start: start, end: endedAtMillis, keepEmpty: true))
-        let totalMillis = max(0, endedAtMillis - start - pauses.total)
+        let totalMillis = max(0, endedAtMillis &- start &- pauses.total)
         let totalSeconds = Int(totalMillis / 1000)
-        let pausedSeconds = Int((pauses.total + 500) / 1000)
+        let pausedSeconds = Int(Int32(truncatingIfNeeded: (pauses.total &+ 500) / 1000)) // `Long.toInt()` w Kotlinie
 
         let accepted = samples(track, pauses: pauses, endedAtMillis: endedAtMillis)
         let kept = keepGoodPoints(accepted)
@@ -311,7 +314,7 @@ public enum RideStatsCalculator {
             let ended = pauses.endedBy(p.tMillis)
             if ended < pauses.starts.count && p.tMillis >= pauses.starts[ended] { continue } // punkt w pauzie
             lastMillis = p.tMillis
-            out.append(Sample(point: p, activeMillis: p.tMillis - start - pauses.prefix[ended], pausesEnded: ended))
+            out.append(Sample(point: p, activeMillis: p.tMillis &- start &- pauses.prefix[ended], pausesEnded: ended))
         }
         return out
     }
