@@ -62,6 +62,25 @@ public enum InstantText {
         return Date(timeIntervalSince1970: Double(seconds) + Double(local.nanosecond) / 1_000_000_000)
     }
 
+    /// Pełne milisekundy od epoki, w dół (`Instant.toEpochMilli()`). Najpierw zaokrąglenie do mikrosekund (`localDateTime`), żeby
+    /// niedokładność `Double` nie gubiła milisekundy (`…19999.9999 ms` to `…20000`).
+    static func epochMillis(_ date: Date) -> Int64 {
+        let local = localDateTime(date)
+        let seconds = local.date.dayNumber * 86_400 + local.hour * 3600 + local.minute * 60 + local.second
+        return Int64(seconds) * 1000 + Int64(local.nanosecond / 1_000_000)
+    }
+
+    /// Chwila z milisekund od epoki (`Instant.ofEpochMilli`) — tak samo złożona jak chwila odczytana z tekstu, więc równa jej.
+    static func date(epochMillis: Int64) -> Date {
+        var seconds = epochMillis / 1000
+        var millis = epochMillis % 1000
+        if millis < 0 {
+            seconds -= 1
+            millis += 1000
+        }
+        return Date(timeIntervalSince1970: Double(seconds) + Double(millis * 1_000_000) / 1_000_000_000)
+    }
+
     /// `Instant.EPOCH` — czasy nowego, jeszcze niewysłanego nagrania.
     public static let epoch = Date(timeIntervalSince1970: 0)
 }
