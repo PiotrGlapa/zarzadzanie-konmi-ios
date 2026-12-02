@@ -71,7 +71,7 @@ struct RootView: View {
             // Po decyzji startowej kontrolera nagrywania (`RideRecovery` czeka na `prepareRelaunch`): przerwana albo zakończona
             // i niezapisana jazda — pytanie; jazda wznowiona w tle — bez pytania (pasek NAG-01).
             guard environment.workMode != .unset else { return }
-            rideRecovery = await environment.rideRecovery.pending()
+            await checkUnfinishedRide()
             openFinishedRide()
         }
         .task { await environment.observePushState() }
@@ -84,7 +84,9 @@ struct RootView: View {
         }
         .onChange(of: router.ride) { _, route in
             // Ekran nagrywania sam pyta o niezakończoną jazdę — pytanie z startu aplikacji nie wraca po jego zamknięciu.
-            if route != nil { rideRecovery = nil }
+            // Po zamknięciu ekranów jazdy ponowne sprawdzenie: jazda zakończona, a niezapisana (np. zamknięty ekran zakończenia) nie
+            // może zginąć po cichu — wraca pytanie „Zapisz / Odrzuć”.
+            if route != nil { rideRecovery = nil } else { Task { await checkUnfinishedRide() } }
         }
         .fullScreenCover(isPresented: $router.showPairing) {
             PairingFlowView(purpose: .repair) { environment.router.showPairing = false }
@@ -94,6 +96,7 @@ struct RootView: View {
             environment.appLock.sceneChanged(phase, settings: environment.settings)
             if phase == .active {
                 openFinishedRide()
+                Task { await checkUnfinishedRide() }
                 Task { await environment.processSharedInbox() }
                 // Powrót na pierwszy plan ponawia miniatury zdjęć koni także wtedy, gdy odświeżenie nie jest jeszcze należne (FR-008).
                 Task { await environment.horseDirectory.retryMissingThumbnails() }
@@ -164,7 +167,20 @@ struct RootView: View {
     /// Id odbiera się raz — z wejścia na pierwszy plan albo z obserwatora akcji (`HorselyApp`), zależnie od tego, co przyjdzie pierwsze.
     private func openFinishedRide() {
         guard environment.workMode != .unset, let id = RideActivityActions.shared.takeFinishedSessionId() else { return }
-        environment.router.openRideFinish(sessionId: id)
+        Task {
+            // Jak „Zakończ” na ekranie nagrywania: jazda po nieudanym zapisie końcowym (`.interrupted`) jest zamykana do zapisu.
+            await environment.rideRecovery.closeAfterFinish(sessionId: id)
+            environment.router.openRideFinish(sessionId: id)
+        }
+    }
+
+    /// Pytanie o niezakończoną albo niezapisaną jazdę — tylko gdy nie jest otwarty żaden ekran jazdy (wynik przychodzi asynchronicznie, więc
+    /// warunek sprawdza się po odpowiedzi; inaczej pytanie z wcześniejszego sprawdzenia wyskoczyłoby nad ekranem zakończenia).
+    private func checkUnfinishedRide() async {
+        guard environment.workMode != .unset, environment.router.ride == nil else { return }
+        let pending = await environment.rideRecovery.pending()
+        guard environment.router.ride == nil else { return }
+        rideRecovery = pending
     }
 
     /// Testy UI (`-UITestOpenPush <reminder|summary|backup|test>`, tylko Debug): symuluje dotknięcie wiadomości z serwera.

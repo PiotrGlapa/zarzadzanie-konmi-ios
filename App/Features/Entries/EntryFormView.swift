@@ -13,9 +13,12 @@ struct EntryFormView: View {
     @State private var confirmingInjury = false
     /// Wywoływane po zapisie: zapis (z cofnięciem) i informacja, czy to była edycja.
     let onSaved: (EntrySaved, Bool) -> Void
+    /// Formularz treningu z jazdy (Task 21): karta „Nagranie” zamiast nagłówka rodzaju, „Anuluj” pyta o odrzucenie jazdy.
+    let ride: RideFormSlot?
 
-    init(model: EntryFormModel, onSaved: @escaping (EntrySaved, Bool) -> Void) {
+    init(model: EntryFormModel, ride: RideFormSlot? = nil, onSaved: @escaping (EntrySaved, Bool) -> Void) {
         self._model = State(initialValue: model)
+        self.ride = ride
         self.onSaved = onSaved
     }
 
@@ -45,11 +48,12 @@ struct EntryFormView: View {
                 .scrollDismissesKeyboard(.interactively)
                 .scrollContentBackground(.hidden)
                 .background(HorselyColor.background)
-                .navigationTitle(model.isEditing ? tr("entry_form_edit", kindTitle) : tr("entry_form_new", kindTitle))
+                .navigationTitle(ride != nil ? tr("ride_finish_form_title") : model.isEditing ? tr("entry_form_edit", kindTitle) : tr("entry_form_new", kindTitle))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button(tr("common_close")) { close() }.accessibilityIdentifier("entry-form-close")
+                        Button(tr(ride != nil ? "common_cancel" : "common_close")) { close() }.disabled(ride != nil && model.isSaving)
+                            .accessibilityIdentifier("entry-form-close")
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         Button(tr("common_save")) { save(proxy) }.disabled(model.isSaving).accessibilityIdentifier("entry-form-save-nav")
@@ -75,10 +79,15 @@ struct EntryFormView: View {
             .task { await model.load(using: environment) }
         }
         .tint(HorselyColor.primary)
-        .interactiveDismissDisabled(model.isDirty)
+        .interactiveDismissDisabled(model.isDirty || ride != nil)
+        .onChange(of: model.isSaving) { _, saving in ride?.onSavingChanged(saving) }
     }
 
     private func close() {
+        if let ride {
+            ride.onCancel()
+            return
+        }
         if model.isDirty { confirmingDiscard = true } else { dismiss() }
     }
 
@@ -103,7 +112,18 @@ struct EntryFormView: View {
 
     // MARK: Układ
 
+    @ViewBuilder
     private var header: some View {
+        if let ride {
+            Section { ride.header }
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+        } else {
+            kindHeader
+        }
+    }
+
+    private var kindHeader: some View {
         Section {
             HStack(spacing: Spacing.between + 4) {
                 AccentIcon(model.kind.accent)
@@ -424,4 +444,12 @@ struct EntryFormView: View {
             }
         }
     }
+}
+
+/// Wstawka formularza treningu z jazdy (Task 21; Android `RideFormSlot`): karta „Nagranie” nad polami, „Anuluj” (pytanie o odrzucenie jazdy)
+/// i informacja o trwającym zapisie (odrzucenie jest wtedy zablokowane — zapis czyta pliki, które odrzucenie by usunęło).
+struct RideFormSlot {
+    let header: AnyView
+    let onCancel: () -> Void
+    var onSavingChanged: (Bool) -> Void = { _ in }
 }

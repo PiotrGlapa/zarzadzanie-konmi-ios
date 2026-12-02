@@ -38,6 +38,25 @@ public enum TrainingSuggestions {
         )
     }
 
+    /// Rodzaj treningu dla nagranej jazdy (NAG-20): wskazana w ustawieniach jazd pozycja słownika (`recordedRideTrainingTypeId`), o ile
+    /// istnieje i jest aktywna; inaczej `nil` (pole zostaje puste, użytkownik wybiera sam).
+    public static func recordedRideTypeId(_ recordedRideTrainingTypeId: String?, types: [LocalDictionaryItem]) -> String? {
+        guard let id = recordedRideTrainingTypeId else { return nil }
+        return types.first { $0.id == id && $0.isActive }?.id
+    }
+
+    /// Domyślna pozycja „Teren” z wbudowanych ustawień jazd (`RideDefaults.builtIn` nie zna `id` słownika — nazwy są w danych
+    /// użytkownika): aktywna pozycja o nazwie `builtInRideType` (bez względu na wielkość liter i otaczające spacje — jak w programie).
+    /// Zastępuje `recordedRideTrainingTypeId`, gdy ustawień jazd nie zapisano (do Task 26 zawsze).
+    public static func builtInRideTypeId(_ types: [LocalDictionaryItem]) -> String? {
+        types.first { item in
+            item.isActive && item.value.trimmingCharacters(in: .whitespacesAndNewlines).compare(builtInRideType, options: .caseInsensitive) == .orderedSame
+        }?.id
+    }
+
+    /// Nazwa pozycji słownika rodzajów treningu, od której zaczyna się „Rodzaj treningu dla nagranych jazd”.
+    public static let builtInRideType = "Teren"
+
     /// Najnowszy trening z listy (po dacie, przy równej — później utworzony).
     public static func latest(_ trainings: [LocalTraining]) -> LocalTraining? {
         trainings.max { ($0.trainingDate, $0.createdAt) < ($1.trainingDate, $1.createdAt) }

@@ -661,6 +661,20 @@ public final class RideSessionStore: Sendable {
         try await media(sessionId: sessionId).map(\.uri)
     }
 
+    /// Pliki zapisane przy sesji z rodzajem i czasem — odczyt wprost z tabeli, więc działa także dla uszkodzonego wiersza sesji
+    /// („Anuluj” na ekranie zakończenia zapisuje je do galerii).
+    public func mediaFiles(sessionId: String) async throws -> [RideMedia] {
+        try await media(sessionId: sessionId).map {
+            RideMedia(uri: $0.uri, contentType: $0.contentType, capturedAt: Self.date(Int64($0.capturedAtMillis)), latitude: $0.lat, longitude: $0.lon)
+        }
+    }
+
+    /// Usuwa sesję w transakcji wołającego (zapis jazdy jako treningu, Task 21); `false` — sesji już nie ma.
+    static func delete(_ db: Database, sessionId: String) throws -> Bool {
+        try db.execute(sql: "DELETE FROM ride_session WHERE id = ?", arguments: [sessionId])
+        return db.changesCount > 0
+    }
+
     /// Adresy plików ze wszystkich sesji (zamiatacz: pliki spoza tej listy nie mają już odwołania).
     public func allMediaUris() async throws -> [String] {
         try await db.read { db in try String.fetchAll(db, sql: "SELECT uri FROM ride_media") }

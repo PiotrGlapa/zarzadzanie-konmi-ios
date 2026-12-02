@@ -74,6 +74,8 @@ struct HorselyApp: App {
         RideActivityActions.shared.setFinishObserver {
             Task { @MainActor in
                 guard environment.workMode != .unset, let id = RideActivityActions.shared.takeFinishedSessionId() else { return }
+                // Jak „Zakończ” na ekranie nagrywania: jazda po nieudanym zapisie końcowym (`.interrupted`) jest zamykana do zapisu.
+                await environment.rideRecovery.closeAfterFinish(sessionId: id)
                 environment.router.openRideFinish(sessionId: id)
             }
         }

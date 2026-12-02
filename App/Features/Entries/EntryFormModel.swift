@@ -25,6 +25,11 @@ final class EntryFormModel {
     private(set) var isLoaded = false
 
     var amountSuggestion = AmountSuggestion()
+    /// Formularz treningu z jazdy (Task 21, NAG-20): jazda zapisywana razem z treningiem (`rideSaver`) zamiast samego treningu.
+    private(set) var ride: FinishedRide?
+    @ObservationIgnored var rideSaver: ((TrainingInput, FinishedRide) async throws -> EntrySaved)?
+    /// Czas treningu ostatnio wpisany z jazdy — gdy użytkownik go zmienił, przycięcie jazdy już go nie nadpisuje.
+    @ObservationIgnored private var rideDuration: String?
     @ObservationIgnored private var editedTraining: Set<SuggestedField> = []
     @ObservationIgnored private var nextVisitEdited = false
     @ObservationIgnored private var baseline: EntryDraft
@@ -62,6 +67,32 @@ final class EntryFormModel {
         case let record as LocalCompetitionStart: EntryDraft(start: record)
         default: EntryDraft()
         }
+    }
+
+    /// Nowy trening z jazdy (NAG-20): koń, data = dzień startu w strefie `zone`, rodzaj = pozycja z ustawień jazd, o ile jest aktywna (inaczej
+    /// puste), czas = czas jazdy bez pauz zaokrąglony do minut. Jeździec, trener i koszt dochodzą z ostatniego treningu konia (`load`),
+    /// reszta zostaje pusta.
+    static func forRide(
+        _ ride: FinishedRide, zone: TimeZone, defaults: RideDefaults, types: [LocalDictionaryItem], now: LocalDateTime,
+        saver: @escaping (TrainingInput, FinishedRide) async throws -> EntrySaved
+    ) -> EntryFormModel {
+        let date = ride.trainingDate(zone: zone)
+        let model = EntryFormModel(kind: .training, horseId: ride.horse.id, today: date, now: now)
+        model.draft.trainingTypeId = TrainingSuggestions.recordedRideTypeId(defaults.recordedRideTrainingTypeId, types: types)
+        model.draft.duration = ride.durationMinutes.map(String.init) ?? ""
+        model.rideDuration = model.draft.duration
+        model.ride = ride
+        model.rideSaver = saver
+        model.baseline = model.draft
+        return model
+    }
+
+    /// Jazda się zmieniła (przycięcie): czas treningu idzie za nią, chyba że użytkownik wpisał go ręcznie.
+    func onRideChanged(_ changed: FinishedRide) {
+        ride = changed
+        guard draft.duration == rideDuration else { return }
+        draft.duration = changed.durationMinutes.map(String.init) ?? ""
+        rideDuration = draft.duration
     }
 
     /// Nowy zakup z danych poprzedniego („Powtórz zakup”): dzisiejsza data, reszta jak w oryginale.
@@ -303,6 +334,7 @@ final class EntryFormModel {
         case .training:
             let built = draft.trainingInput(isJumping: isJumping)
             let input = built.input
+            if let ride, let rideSaver, id == nil { return try await saveRide(built.parseErrors, input, ride, rideSaver) }
             return try await run(built.parseErrors) { id == nil ? $0.createTraining(input) : $0.updateTraining(id: id!, input, expectedVersion: version) }
         case .competition:
             let built = draft.competitionInput()
@@ -310,6 +342,29 @@ final class EntryFormModel {
             return try await run(built.parseErrors) { id == nil ? $0.createCompetition(input) : $0.updateCompetition(id: id!, input, expectedVersion: version) }
         case .start:
             return try await saveStart(using: environment)
+        }
+    }
+
+    /// Trening z jazdy: trening, nagranie i pliki z jazdy jedną transakcją (`TrainingRepository.saveWithRecording`). Odmowa reguł — błędy przy
+    /// polach; inny błąd — komunikat „Nie udało się zapisać jazdy…”, a formularz i jazda zostają (ponowny zapis jest bezpieczny).
+    private func saveRide(
+        _ parseErrors: [String: [String]], _ input: TrainingInput, _ ride: FinishedRide,
+        _ saver: (TrainingInput, FinishedRide) async throws -> EntrySaved
+    ) async throws -> EntrySaved? {
+        if !parseErrors.isEmpty {
+            apply(.validation(errors: parseErrors, warnings: [:]))
+            return nil
+        }
+        do {
+            let saved = try await saver(input, ride)
+            warnings = saved.warnings
+            return saved
+        } catch let RecordingWriteError.rejected(problem) {
+            apply(problem)
+            return nil
+        } catch {
+            failure = tr("ride_save_failed")
+            return nil
         }
     }
 

@@ -2,6 +2,7 @@ import Foundation
 import HorselyCore
 import HorselyKit
 import Observation
+import Synchronization
 import SwiftUI
 import UserNotifications
 
@@ -70,6 +71,8 @@ final class AppEnvironment {
     @ObservationIgnored let rideRecovery: RideRecovery
     /// Zdjęcia i filmy zrobione w trakcie jazdy (`ride-media/` w kontenerze aplikacji, ZAT-05).
     @ObservationIgnored let rideMedia: RideMediaFiles
+    /// Przygotowanie filmów po zapisie jazdy — pośrednik, bo repozytorium treningów powstaje w `init` przed pełną inicjalizacją `self`.
+    @ObservationIgnored private let rideVideoHook: RideVideoHook
     /// Parametry jazdy konia przy starcie nagrywania. Do Task 26 (ustawienia jazd i profil konia) — wartości wbudowane (`RideDefaults.builtIn`).
     @ObservationIgnored var rideParameters: @Sendable (_ horseId: String) async -> EffectiveRideParameters = { _ in
         RideParameters.resolve(RideDefaults.builtIn, nil)
@@ -160,7 +163,6 @@ final class AppEnvironment {
         self.horseDirectory = HorseDirectory(repository: horses)
         self.entries = EntryRepository(store: store, dates: dates, mode: currentMode)
         self.reminders = ReminderRepository(entries: entries)
-        self.trainings = TrainingRepository(entries: entries)
         let rideSessions = store.makeRideSessionStore()
         self.rideSessions = rideSessions
         let rideNotifier = LocalRideNotifier(texts: .app)
@@ -234,9 +236,20 @@ final class AppEnvironment {
             videoProgress: { id, percent in Task { @MainActor in videoProgress.set(attachmentId: id, percent: percent) } }
         )
         horseDirectory.useThumbnailSource(attachments)
+        // Zapis jazdy jako treningu (Task 21): kopie plików z jazdy trafiają do załączników, a przygotowanie filmów rusza dopiero po
+        // zatwierdzeniu transakcji (`scheduleVideoPreparation` jest ustawiane przez `HorselyApp` po rejestracji zadań w tle).
+        let videoHook = RideVideoHook()
+        self.rideVideoHook = videoHook
+        let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "3.0.0"
+        self.trainings = TrainingRepository(entries: entries, ride: RideSaveDeps(
+            attachments: attachments, mediaURL: { rideMedia.url(for: $0) }, releaseMedia: { rideMedia.delete($0) },
+            scheduleVideoPreparation: { await videoHook.run() }, appVersion: appVersion,
+            log: { log.log(RideRecordingController.logCategory, $0) }
+        ))
         // Zarejestrowany telefon nie planuje powiadomień lokalnych już od pierwszego przeliczenia po starcie (bez chwilowego dubla);
         // pierwsza publikacja rejestratora poprawi stan, gdyby coś się zmieniło (zgoda, możliwości serwera).
         if settings.workMode == .online, settings.pushRegistration.registered { pushState = .registered }
+        rideVideoHook.set { [weak self] in await self?.videosAfterRideSave() }
     }
 
     /// Przygotowuje magazyn do pracy: w trybie samodzielnym wstawia domyślne słowniki (gdy ich jeszcze nie ma).
@@ -347,6 +360,13 @@ final class AppEnvironment {
         let attachments = self.attachments
         let released = await withBackgroundTime(BackgroundWork.videoIdentifier) { await attachments.resumePreparation() }
         if released > 0 { await sendQueue() }
+    }
+
+    /// Po zatwierdzonym zapisie jazdy z filmem (Task 21): zadanie w tle i przygotowanie filmów z kolejki (operacje `held` już istnieją).
+    func videosAfterRideSave() async {
+        guard workMode == .online else { return }
+        scheduleVideoPreparation()
+        Task { await prepareVideos() }
     }
 
     /// Praca, która może trwać minuty (przygotowanie filmu), dostaje od systemu czas na dokończenie po zejściu aplikacji w tło
@@ -630,6 +650,20 @@ final class BackgroundAssertion {
         guard identifier != .invalid else { return }
         UIApplication.shared.endBackgroundTask(identifier)
         identifier = .invalid
+    }
+}
+
+/// Akcja ustawiana po inicjalizacji środowiska (przygotowanie filmów po zapisie jazdy).
+final class RideVideoHook: Sendable {
+    private let action = Mutex<(@Sendable () async -> Void)?>(nil)
+
+    func set(_ value: @escaping @Sendable () async -> Void) {
+        action.withLock { $0 = value }
+    }
+
+    func run() async {
+        let current = action.withLock { $0 }
+        await current?()
     }
 }
 

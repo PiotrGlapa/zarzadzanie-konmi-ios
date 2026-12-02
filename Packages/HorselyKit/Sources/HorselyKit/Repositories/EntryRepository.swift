@@ -111,26 +111,33 @@ public final class EntryRepository: Sendable {
         let online = mode() == .online
         let moment = Date()
         return try await store.write { access in
-            let engine = RuleEngine(source: AccessRecordSource(access: access), dates: dates)
-            switch operation(engine) {
-            case let .rejected(problem):
-                return .rejected(problem)
-            case let .saved(saved) where online:
-                let applied = try OnlineWrites.apply(saved, hint: hint, access: access, now: moment)
-                let undo = EntryUndo(steps: applied.steps, operationIds: applied.operationIds, isAvailable: applied.undoable)
-                return .saved(EntrySaved(record: saved.record, effects: saved.effects, warnings: saved.warnings, batchId: saved.batchId, undo: undo))
-            case let .saved(saved):
-                var steps: [UndoStep] = []
-                var rows: [StoredRecord] = []
-                for write in saved.writes {
-                    steps.append(UndoStep(type: write.record.recordType, id: write.record.id, previous: try access.get(write.record.recordType, id: write.record.id)))
-                    rows.append(try StoredRecord.of(
-                        write.record, syncState: .local, dateKey: write.dateKey, deletedAt: write.deletedAt, deletionBatchId: write.deletionBatchId
-                    ))
-                }
-                try access.upsert(rows)
-                return .saved(EntrySaved(record: saved.record, effects: saved.effects, warnings: saved.warnings, batchId: saved.batchId, undo: EntryUndo(steps: steps)))
+            try Self.apply(operation, access: access, dates: dates, online: online, hint: hint, now: moment)
+        }
+    }
+
+    /// Operacja silnika reguł w już otwartej transakcji `access` (także zapis jazdy: trening, nagranie i załączniki w jednej transakcji, Task 21).
+    static func apply(
+        _ operation: (RuleEngine) -> RuleOutcome, access: RecordAccess, dates: any DateProvider, online: Bool, hint: OnlineHint = .automatic, now moment: Date
+    ) throws -> EntryResult {
+        let engine = RuleEngine(source: AccessRecordSource(access: access), dates: dates)
+        switch operation(engine) {
+        case let .rejected(problem):
+            return .rejected(problem)
+        case let .saved(saved) where online:
+            let applied = try OnlineWrites.apply(saved, hint: hint, access: access, now: moment)
+            let undo = EntryUndo(steps: applied.steps, operationIds: applied.operationIds, isAvailable: applied.undoable)
+            return .saved(EntrySaved(record: saved.record, effects: saved.effects, warnings: saved.warnings, batchId: saved.batchId, undo: undo))
+        case let .saved(saved):
+            var steps: [UndoStep] = []
+            var rows: [StoredRecord] = []
+            for write in saved.writes {
+                steps.append(UndoStep(type: write.record.recordType, id: write.record.id, previous: try access.get(write.record.recordType, id: write.record.id)))
+                rows.append(try StoredRecord.of(
+                    write.record, syncState: .local, dateKey: write.dateKey, deletedAt: write.deletedAt, deletionBatchId: write.deletionBatchId
+                ))
             }
+            try access.upsert(rows)
+            return .saved(EntrySaved(record: saved.record, effects: saved.effects, warnings: saved.warnings, batchId: saved.batchId, undo: EntryUndo(steps: steps)))
         }
     }
 

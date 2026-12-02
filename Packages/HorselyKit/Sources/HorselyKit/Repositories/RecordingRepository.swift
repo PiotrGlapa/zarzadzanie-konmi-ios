@@ -79,33 +79,7 @@ public final class RecordingRepository: Sendable {
         let moment = now()
         let id = newId()
         let saved = try await store.write { access -> (id: String, operationIds: [String]) in
-            let training = try Self.trainingRow(access, trainingId, standalone: standalone)
-            guard let trainingRecord = try training.record(as: LocalTraining.self) else { throw RecordingWriteError.rejected(.notFound(what: "Training", id: trainingId)) }
-            if try !access.byOwner(.trainingRecording, ownerId: trainingId).isEmpty {
-                throw RecordingWriteError.rejected(.conflict(reason: .invalidState, message: Messages.recordingExists))
-            }
-            let version = standalone ? 1 : 0
-            var fresh = prepared
-            fresh.id = id
-            fresh.trainingId = trainingId
-            fresh.version = version
-            fresh.createdAt = moment
-            fresh.updatedAt = moment
-            fresh.trackData = nil
-            let record = LocalTrainingRecording(recording: fresh, horseId: trainingRecord.horseId, trainingDate: trainingRecord.trainingDate)
-            try access.putTrack(StoredTrack(recordingId: id, version: version, format: fresh.trackFormat, data: data))
-            if standalone {
-                try access.upsert([try StoredRecord.of(record, syncState: .local, dateKey: trainingRecord.trainingDate)])
-                return (id, [])
-            }
-            try access.upsert([try StoredRecord.of(record, syncState: .pending, baseVersion: nil, dateKey: trainingRecord.trainingDate)])
-            let operation = try Self.operation(
-                access, fresh, horseId: trainingRecord.horseId, trainingDate: trainingRecord.trainingDate, baseVersion: nil, now: moment,
-                dependsOn: try Self.creators(access, of: trainingId)
-            )
-            var applied = OnlineWrites.Applied()
-            try OnlineWrites.queue(operation, access: access, now: moment, into: &applied)
-            return (id, applied.operationIds)
+            (id, try Self.insertNew(access, trainingId: trainingId, prepared: prepared, data: data, id: id, standalone: standalone, now: moment))
         }
         guard !saved.operationIds.isEmpty else { return saved.id }
         await send(saved.operationIds)
@@ -114,6 +88,40 @@ public final class RecordingRepository: Sendable {
             if let row = try access.byOwner(.trainingRecording, ownerId: currentTraining).first { return row.id }
             return try RecordReconciler.currentId(access, saved.id)
         }
+    }
+
+    /// Nowe nagranie treningu `trainingId` w już otwartej transakcji (także zapis jazdy razem z treningiem, Task 21): trasa w magazynie tras,
+    /// rekord `Local` (tryb samodzielny) albo `Pending` z operacją `PutRecording` zależną od niewysłanego treningu. Zwraca operacje kolejki.
+    static func insertNew(
+        _ access: RecordAccess, trainingId: String, prepared: Recording, data: Data, id: String, standalone: Bool, now moment: Date
+    ) throws -> [String] {
+        let training = try Self.trainingRow(access, trainingId, standalone: standalone)
+        guard let trainingRecord = try training.record(as: LocalTraining.self) else { throw RecordingWriteError.rejected(.notFound(what: "Training", id: trainingId)) }
+        if try !access.byOwner(.trainingRecording, ownerId: trainingId).isEmpty {
+            throw RecordingWriteError.rejected(.conflict(reason: .invalidState, message: Messages.recordingExists))
+        }
+        let version = standalone ? 1 : 0
+        var fresh = prepared
+        fresh.id = id
+        fresh.trainingId = trainingId
+        fresh.version = version
+        fresh.createdAt = moment
+        fresh.updatedAt = moment
+        fresh.trackData = nil
+        let record = LocalTrainingRecording(recording: fresh, horseId: trainingRecord.horseId, trainingDate: trainingRecord.trainingDate)
+        try access.putTrack(StoredTrack(recordingId: id, version: version, format: fresh.trackFormat, data: data))
+        if standalone {
+            try access.upsert([try StoredRecord.of(record, syncState: .local, dateKey: trainingRecord.trainingDate)])
+            return []
+        }
+        try access.upsert([try StoredRecord.of(record, syncState: .pending, baseVersion: nil, dateKey: trainingRecord.trainingDate)])
+        let operation = try Self.operation(
+            access, fresh, horseId: trainingRecord.horseId, trainingDate: trainingRecord.trainingDate, baseVersion: nil, now: moment,
+            dependsOn: try Self.creators(access, of: trainingId)
+        )
+        var applied = OnlineWrites.Applied()
+        try OnlineWrites.queue(operation, access: access, now: moment, into: &applied)
+        return applied.operationIds
     }
 
     /// Zastąpienie nagrania w całości (przycięcie trasy, przeliczone statystyki, uzupełniona pogoda): `track` zastępuje trasę,
@@ -254,7 +262,7 @@ public final class RecordingRepository: Sendable {
 
     /// Trasa zakodowana w `zk-track/1` i nagranie z jej formatem i liczbą punktów; reguły serwera niezależne od statystyk ([K] 4.4):
     /// trasa najwyżej 5 MB, co najmniej 2 punkty.
-    private static func prepare(_ recording: Recording, _ track: Track) throws -> (Data, Recording) {
+    static func prepare(_ recording: Recording, _ track: Track) throws -> (Data, Recording) {
         let data = try ZkTrack.encode(track)
         var prepared = recording
         prepared.trackFormat = ZkTrack.format

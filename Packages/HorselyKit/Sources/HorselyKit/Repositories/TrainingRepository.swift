@@ -20,12 +20,161 @@ public struct TrainingList: Sendable, Equatable {
     public let totalCost: Money
 }
 
+/// Zależności zapisu jazdy jako treningu z nagraniem (Task 21; Android `RideSaveDeps`).
+public struct RideSaveDeps: Sendable {
+    let attachments: AttachmentStore
+    let mediaURL: @Sendable (String) -> URL?
+    let releaseMedia: @Sendable ([String]) -> Void
+    let scheduleVideoPreparation: @Sendable () async -> Void
+    let appVersion: String
+    let log: @Sendable (String) -> Void
+    /// Tylko testy: wołane na końcu transakcji zapisu (błąd cofa całą transakcję).
+    let beforeCommit: @Sendable (RecordAccess) throws -> Void
+
+    /// - Parameters:
+    ///   - mediaURL: plik zdjęcia lub filmu z jazdy wskazany adresem z sesji (`nil` — adres obcy)
+    ///   - releaseMedia: usuwa prywatne pliki jazdy po zatwierdzonym zapisie (kopie są już załącznikami)
+    ///   - scheduleVideoPreparation: przygotowanie filmów z kolejki — wołane dopiero PO zatwierdzeniu transakcji (Review Focus #4)
+    ///   - log: dziennik diagnostyczny — bez współrzędnych i nazwy konia
+    public init(
+        attachments: AttachmentStore, mediaURL: @escaping @Sendable (String) -> URL?, releaseMedia: @escaping @Sendable ([String]) -> Void,
+        scheduleVideoPreparation: @escaping @Sendable () async -> Void, appVersion: String, log: @escaping @Sendable (String) -> Void = { _ in }
+    ) {
+        self.init(
+            attachments: attachments, mediaURL: mediaURL, releaseMedia: releaseMedia, scheduleVideoPreparation: scheduleVideoPreparation,
+            appVersion: appVersion, log: log, beforeCommit: { _ in }
+        )
+    }
+
+    init(
+        attachments: AttachmentStore, mediaURL: @escaping @Sendable (String) -> URL?, releaseMedia: @escaping @Sendable ([String]) -> Void,
+        scheduleVideoPreparation: @escaping @Sendable () async -> Void, appVersion: String, log: @escaping @Sendable (String) -> Void,
+        beforeCommit: @escaping @Sendable (RecordAccess) throws -> Void
+    ) {
+        self.attachments = attachments
+        self.mediaURL = mediaURL
+        self.releaseMedia = releaseMedia
+        self.scheduleVideoPreparation = scheduleVideoPreparation
+        self.appVersion = appVersion
+        self.log = log
+        self.beforeCommit = beforeCommit
+    }
+}
+
+/// Błędy zapisu jazdy niezwiązane z regułami (te są w `RecordingWriteError.rejected`).
+public enum RideSaveError: Error, Equatable, Sendable {
+    /// Sesji jazdy już nie ma (zapisana albo odrzucona w międzyczasie) — drugi trening nie powstaje.
+    case sessionGone
+    /// Aplikacja nie podała zależności zapisu jazdy.
+    case unavailable
+}
+
+/// Zapisana jazda: `id` treningu i zapis do komunikatu „Zapisano” (operacje do wysłania; bez „Cofnij” — jak w Androidzie).
+public struct RideSaved: Sendable {
+    public let trainingId: String
+    public let saved: EntrySaved
+}
+
 /// Treningi w magazynie lokalnym: lista, podpowiedzi nowego treningu (trener, jeździec i koszt z ostatniego treningu konia), zapis.
 public final class TrainingRepository: Sendable {
     private let entries: EntryRepository
+    private let ride: RideSaveDeps?
 
-    public init(entries: EntryRepository) {
+    public init(entries: EntryRepository, ride: RideSaveDeps? = nil) {
         self.entries = entries
+        self.ride = ride
+    }
+
+    // MARK: Zapis jazdy (Task 21)
+
+    /// Zapis jazdy jako treningu z nagraniem; zwraca `id` treningu (zob. `saveWithRecording`).
+    @discardableResult
+    public func createWithRecording(_ input: TrainingInput, ride finished: FinishedRide) async throws -> String {
+        try await saveWithRecording(input, ride: finished).trainingId
+    }
+
+    /// Zapis jazdy jako treningu z nagraniem w JEDNEJ transakcji GRDB: trening (reguły programu) → nagranie z trasą (`PutRecording`
+    /// zależne od treningu) → załączniki z plików jazdy (`CreateAttachment` z `ownerType` `Training`, czasem i miejscem; zależne od
+    /// treningu) → usunięcie sesji. Pliki są kopiowane i przygotowywane przed transakcją; gdy transakcja się nie uda, kopie znikają, a sesja
+    /// i jej pliki zostają nietknięte (można zapisać ponownie albo odrzucić). Dopiero po zatwierdzeniu: usunięcie prywatnych plików jazdy
+    /// i zaplanowanie przygotowania filmów (operacje `held` już istnieją). Plik, którego nie ma albo którego program nie przyjmie, jest
+    /// pomijany (wpis w dzienniku). Tryb samodzielny: rekordy `Local`, bez kolejki.
+    /// - Throws: `RecordingWriteError.rejected` — reguły odrzuciły trening albo nagranie (np. mniej niż 2 punkty); `RideSaveError`.
+    public func saveWithRecording(_ input: TrainingInput, ride finished: FinishedRide) async throws -> RideSaved {
+        guard let deps = ride else { throw RideSaveError.unavailable }
+        let recording = finished.toRecording(source: FinishedRide.source(appVersion: deps.appVersion))
+        let (data, prepared) = try RecordingRepository.prepare(recording, finished.track)
+        let online = entries.mode() == .online
+        let staged = await stage(finished.media, deps: deps, online: online)
+        let entryDates = entries.dates
+        let sessionId = finished.sessionId
+        let recordingId = UUID().uuidString.lowercased()
+        let moment = Date()
+        let saved: RideSaved
+        do {
+            saved = try await entries.store.write { access -> RideSaved in
+                let result = try EntryRepository.apply({ $0.createTraining(input) }, access: access, dates: entryDates, online: online, now: moment)
+                let entry: EntrySaved
+                switch result {
+                case let .rejected(problem): throw RecordingWriteError.rejected(problem)
+                case let .saved(value): entry = value
+                }
+                guard let training = entry.record as? LocalTraining else { throw RecordingWriteError.rejected(.notFound(what: "Training", id: "")) }
+                var operationIds = entry.operationIds
+                operationIds += try RecordingRepository.insertNew(
+                    access, trainingId: training.id, prepared: prepared, data: data, id: recordingId, standalone: !online, now: moment
+                )
+                let owner = AttachmentOwner(type: .training, id: training.id, horseId: training.horseId)
+                for file in staged {
+                    try deps.attachments.write(file, owner: owner, access: access, now: moment)
+                    if case let .queued(operationId, _, _, _, _, _) = file.kind { operationIds.append(operationId) }
+                }
+                guard try RideSessionStore.delete(access.db, sessionId: sessionId) else { throw RideSaveError.sessionGone }
+                try deps.beforeCommit(access)
+                // Bez „Cofnij”: cofnięcie nie przywróciłoby sesji jazdy (Android: zapis jazdy bez uchwytu cofnięcia).
+                let undo = EntryUndo(steps: [], operationIds: operationIds, isAvailable: false)
+                return RideSaved(
+                    trainingId: training.id,
+                    saved: EntrySaved(record: training, effects: entry.effects, warnings: entry.warnings, batchId: entry.batchId, undo: undo)
+                )
+            }
+        } catch {
+            for file in staged { deps.attachments.discard(file) }
+            deps.log("Zapis jazdy nie powiódł się (\(String(describing: type(of: error))))")
+            throw error
+        }
+        for file in staged { deps.attachments.completed(file) }
+        deps.releaseMedia(finished.media.map(\.uri))
+        if staged.contains(where: \.held) { await deps.scheduleVideoPreparation() }
+        return saved
+    }
+
+    /// Kopie plików jazdy przygotowane do zapisu. Brakujący plik albo plik odrzucony przez zasady plików jest pomijany — trening i trasa są
+    /// ważniejsze niż pojedyncze zdjęcie.
+    private func stage(_ media: [RideMedia], deps: RideSaveDeps, online: Bool) async -> [AttachmentStore.StagedAttachment] {
+        var staged: [AttachmentStore.StagedAttachment] = []
+        for item in media {
+            guard let url = deps.mediaURL(item.uri), FileManager.default.fileExists(atPath: url.path) else {
+                deps.log("Zapis jazdy: brak pliku z jazdy — pominięty")
+                continue
+            }
+            do {
+                let file = try await deps.attachments.prepare(fileAt: url, fileName: url.lastPathComponent, mimeType: item.contentType)
+                let pending = PendingAttachment(
+                    file: file, capturedAt: item.capturedAt, latitude: Self.decimal(item.latitude), longitude: Self.decimal(item.longitude)
+                ).forOwner(.training)
+                staged.append(try await deps.attachments.stage(pending, online: online))
+            } catch {
+                deps.log("Zapis jazdy: plik z jazdy pominięty (\(String(describing: type(of: error))))")
+            }
+        }
+        return staged
+    }
+
+    /// Najkrótszy zapis dziesiętny współrzędnej (`52.2297`, nie `52.22970000000001`).
+    private static func decimal(_ value: Double?) -> Decimal? {
+        guard let value, value.isFinite else { return nil }
+        return Decimal(string: String(value), locale: Locale(identifier: "en_US_POSIX")) ?? Decimal(value)
     }
 
     /// Najnowsze treningi na początku.

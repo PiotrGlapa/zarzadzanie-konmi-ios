@@ -325,6 +325,56 @@ public final class AttachmentStore: Sendable {
     }
 
     private func addLocal(_ owner: AttachmentOwner, _ picked: PendingAttachment, progress: @escaping @Sendable (Int) -> Void) async throws -> String {
+        try await addStaged(owner, try await stage(picked, online: false, progress: progress))
+    }
+
+    private func addQueued(_ owner: AttachmentOwner, _ pending: PendingAttachment) async throws -> String {
+        try await addStaged(owner, try await stage(pending, online: true))
+    }
+
+    /// Zapis przygotowanego pliku we własnej transakcji; nieudany zapis usuwa pliki przygotowane dla niego.
+    private func addStaged(_ owner: AttachmentOwner, _ staged: StagedAttachment) async throws -> String {
+        do {
+            try await store.write { access in try self.write(staged, owner: owner, access: access, now: Date()) }
+        } catch {
+            discard(staged)
+            throw error
+        }
+        completed(staged)
+        return staged.id
+    }
+
+    // MARK: Dodawanie w cudzej transakcji (zapis jazdy, Task 21)
+
+    /// Plik przygotowany do dodania (kopie na dysku, miniatura, decyzja o przygotowaniu filmu) — rekord i operację zapisuje dopiero
+    /// `write` w transakcji wołającego. Dzięki temu zapis jazdy (trening, nagranie i załączniki) jest jedną transakcją, a przygotowanie
+    /// filmu planuje się dopiero po jej zatwierdzeniu (`held`).
+    struct StagedAttachment: Sendable {
+        enum Kind: Sendable {
+            /// Online: plik w katalogu operacji `CreateAttachment`, `held` — film czeka na zmniejszenie do 720p.
+            case queued(operationId: String, folder: URL, target: URL, thumbnailPath: String?, held: Bool, thumbnail: LocalFileInfo?)
+            /// Tryb samodzielny: plik już w magazynie plików; `leftovers` — katalog importu i źródła miniatur do usunięcia po zapisie.
+            case local(original: LocalFileInfo, thumbnail: LocalFileInfo?, leftovers: [URL])
+        }
+
+        let id: String
+        let pending: PendingAttachment
+        let kind: Kind
+
+        /// Film czeka na przygotowanie (operacja `held`) — po zatwierdzeniu zapisu trzeba zaplanować `resumePreparation()`.
+        var held: Bool {
+            if case let .queued(_, _, _, _, held, _) = kind { return held }
+            return false
+        }
+    }
+
+    /// Przygotowuje plik `pending` (już `forOwner`) do zapisu: online — kopia w katalogu operacji, miniatura, decyzja o przygotowaniu
+    /// filmu; samodzielnie — film zmniejszony przed zapisem i plik przeniesiony do magazynu plików.
+    func stage(_ pending: PendingAttachment, online: Bool, progress: @escaping @Sendable (Int) -> Void = { _ in }) async throws -> StagedAttachment {
+        online ? try await stageQueued(pending) : try await stageLocal(pending, progress: progress)
+    }
+
+    private func stageLocal(_ picked: PendingAttachment, progress: @escaping @Sendable (Int) -> Void) async throws -> StagedAttachment {
         let pending = try await preparedLocally(picked, progress: progress)
         let id = UUID().uuidString.lowercased()
         // Najpierw plik, potem rekord: przerwanie zostawia najwyżej osierocony plik, a nie rekord bez pliku.
@@ -333,24 +383,11 @@ public final class AttachmentStore: Sendable {
         let thumbnail = FilePolicy.isImage(pending.file.contentType)
             ? (try? ImagePreparer.thumbnail(try Data(contentsOf: files.url(for: original)))).flatMap { try? files.write($0, attachmentId: id, kind: .thumbnail, pinned: true) }
             : storeVideoThumbnail(pending.thumbnail, attachmentId: id)
-        let attachment = record(id, owner, pending, now: dates.now())
-        do {
-            try await store.write { access in
-                try access.upsert([try StoredRecord.of(attachment, syncState: .local)])
-                try access.upsertFile(original)
-                if let thumbnail { try access.upsertFile(thumbnail) }
-            }
-        } catch {
-            files.delete(attachmentId: id)
-            throw error
-        }
-        try? FileManager.default.removeItem(at: pending.file.url.deletingLastPathComponent())
-        if let source = pending.thumbnail { try? FileManager.default.removeItem(at: source) }
-        if let source = picked.thumbnail { try? FileManager.default.removeItem(at: source) }
-        return id
+        let leftovers = [pending.file.url.deletingLastPathComponent()] + [pending.thumbnail, picked.thumbnail].compactMap { $0 }
+        return StagedAttachment(id: id, pending: pending, kind: .local(original: original, thumbnail: thumbnail, leftovers: leftovers))
     }
 
-    private func addQueued(_ owner: AttachmentOwner, _ pending: PendingAttachment) async throws -> String {
+    private func stageQueued(_ pending: PendingAttachment) async throws -> StagedAttachment {
         let id = UUID().uuidString.lowercased()
         let operationId = UUID().uuidString.lowercased()
         let folder = outboxDirectory.appendingPathComponent(operationId, isDirectory: true)
@@ -377,38 +414,61 @@ public final class AttachmentStore: Sendable {
         let thumbnail = FilePolicy.isImage(pending.file.contentType)
             ? (try? ImagePreparer.thumbnail(try Data(contentsOf: target))).flatMap { try? files.write($0, attachmentId: id, kind: .thumbnail, pinned: true) }
             : nil
-        let attachment = record(id, owner, pending, now: dates.now())
-        let moment = Date()
-        let initialState: OutboxState = held ? .held : .pending
-        let file = OutboxFile(
-            operationId: operationId, path: target.path, fileName: pending.file.fileName, contentType: pending.file.contentType,
-            sizeBytes: pending.file.sizeBytes, sha256: pending.file.sha256, description: attachment.description,
-            capturedAt: attachment.capturedAt, latitude: attachment.latitude, longitude: attachment.longitude, thumbnailPath: thumbnailPath,
-            needsPreparation: held
+        return StagedAttachment(
+            id: id, pending: pending,
+            kind: .queued(operationId: operationId, folder: folder, target: target, thumbnailPath: thumbnailPath, held: held, thumbnail: thumbnail)
         )
-        do {
-            try await store.write { access in
-                // Wpis, który sam jeszcze czeka na wysłanie — załącznik wyjdzie dopiero po nim.
-                let dependsOn = try access.operations()
-                    .filter { $0.kind.isCreate && $0.state.isUnsent && ($0.recordId == owner.id || $0.localRef == owner.id) }
-                    .map(\.id)
-                let horse = try owner.horseId.flatMap { try access.get(.horse, id: $0)?.record(as: LocalHorse.self) }
-                let operation = OutboxOperation(
-                    id: operationId, kind: .createAttachment, localRef: id,
-                    payload: .object(["ownerType": .string(owner.type.rawValue), "ownerId": .string(owner.id)]), dependsOn: dependsOn,
-                    horseRefs: horse.map { [HorseRef($0)] } ?? [], summary: "\(OperationKind.createAttachment.label) · \(horse?.name ?? "stajnia")",
-                    state: initialState, createdAt: moment, updatedAt: moment, recordType: .attachment, recordId: id
-                )
-                try access.upsert([try StoredRecord.of(attachment, syncState: .pending)])
-                try access.enqueue(operation, file: file)
-                if let thumbnail { try access.upsertFile(thumbnail) }
-            }
-        } catch {
-            try? FileManager.default.removeItem(at: folder)
-            files.delete(attachmentId: id)
-            throw error
+    }
+
+    /// Zapisuje rekord (i operację w kolejce) przygotowanego pliku w transakcji `access`. Operacja zależy od niewysłanego wpisu `owner`
+    /// (utworzonego choćby w tej samej transakcji).
+    func write(_ staged: StagedAttachment, owner: AttachmentOwner, access: RecordAccess, now moment: Date) throws {
+        let attachment = record(staged.id, owner, staged.pending, now: dates.now())
+        switch staged.kind {
+        case let .local(original, thumbnail, _):
+            try access.upsert([try StoredRecord.of(attachment, syncState: .local)])
+            try access.upsertFile(original)
+            if let thumbnail { try access.upsertFile(thumbnail) }
+        case let .queued(operationId, _, target, thumbnailPath, held, thumbnail):
+            let pending = staged.pending
+            let file = OutboxFile(
+                operationId: operationId, path: target.path, fileName: pending.file.fileName, contentType: pending.file.contentType,
+                sizeBytes: pending.file.sizeBytes, sha256: pending.file.sha256, description: attachment.description,
+                capturedAt: attachment.capturedAt, latitude: attachment.latitude, longitude: attachment.longitude, thumbnailPath: thumbnailPath,
+                needsPreparation: held
+            )
+            // Wpis, który sam jeszcze czeka na wysłanie — załącznik wyjdzie dopiero po nim.
+            let dependsOn = try access.operations()
+                .filter { $0.kind.isCreate && $0.state.isUnsent && ($0.recordId == owner.id || $0.localRef == owner.id) }
+                .map(\.id)
+            let horse = try owner.horseId.flatMap { try access.get(.horse, id: $0)?.record(as: LocalHorse.self) }
+            let operation = OutboxOperation(
+                id: operationId, kind: .createAttachment, localRef: staged.id,
+                payload: .object(["ownerType": .string(owner.type.rawValue), "ownerId": .string(owner.id)]), dependsOn: dependsOn,
+                horseRefs: horse.map { [HorseRef($0)] } ?? [], summary: "\(OperationKind.createAttachment.label) · \(horse?.name ?? "stajnia")",
+                state: held ? .held : .pending, createdAt: moment, updatedAt: moment, recordType: .attachment, recordId: staged.id
+            )
+            try access.upsert([try StoredRecord.of(attachment, syncState: .pending)])
+            try access.enqueue(operation, file: file)
+            if let thumbnail { try access.upsertFile(thumbnail) }
         }
-        return id
+    }
+
+    /// Transakcja z plikiem nie doszła do skutku: usuwa wszystko, co dla niego przygotowano (bez osieroconych plików).
+    func discard(_ staged: StagedAttachment) {
+        switch staged.kind {
+        case let .queued(_, folder, _, _, _, _):
+            try? FileManager.default.removeItem(at: folder)
+        case let .local(_, _, leftovers):
+            for url in leftovers { try? FileManager.default.removeItem(at: url) }
+        }
+        files.delete(attachmentId: staged.id)
+    }
+
+    /// Po zatwierdzonym zapisie: sprzątanie plików tymczasowych (katalog importu, źródła miniatur).
+    func completed(_ staged: StagedAttachment) {
+        guard case let .local(_, _, leftovers) = staged.kind else { return }
+        for url in leftovers { try? FileManager.default.removeItem(at: url) }
     }
 
     // MARK: Przygotowanie filmów (decyzja A10)
