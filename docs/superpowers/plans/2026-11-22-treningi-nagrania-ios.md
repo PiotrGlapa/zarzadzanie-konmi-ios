@@ -308,9 +308,9 @@
 - Create: `HorselyCore/Ride/TrackTrimmer.swift`
 - Test: `HorselyCore/Tests/HorselyCoreTests/TrackTrimmerTests.swift`
 
-- [ ] **Step 1: Testy** — cztery testy [PLAN-A] Task 17 (`trimRemovesCarTail`, `trimmedPointsAreGoneFromEncodedTrack`, `secondTrimAddsToTrimmedSeconds`, `recalculateWithNewWalkThresholdChangesSplitAndKeepsWeather`).
-- [ ] **Step 2:** Implementacja (`TrackTrimmer.trim`, `Recording.recalculated`, `Recording.thresholdsDiffer`); push → PASS.
-- [ ] **Step 3: Commit** — `feat(core): przycinanie trasy i przeliczanie nagrania`
+- [x] **Step 1: Testy** — cztery testy [PLAN-A] Task 17 (`trimRemovesCarTail`, `trimmedPointsAreGoneFromEncodedTrack`, `secondTrimAddsToTrimmedSeconds`, `recalculateWithNewWalkThresholdChangesSplitAndKeepsWeather`).
+- [x] **Step 2:** Implementacja (`TrackTrimmer.trim`, `Recording.recalculated`, `Recording.thresholdsDiffer`); push → PASS.
+- [x] **Step 3: Commit** — `feat(core): przycinanie trasy i przeliczanie nagrania`
 
 ### Task 20: Nagranie w kolejce, trybie samodzielnym i repozytorium = [PLAN-A] Task 18
 
