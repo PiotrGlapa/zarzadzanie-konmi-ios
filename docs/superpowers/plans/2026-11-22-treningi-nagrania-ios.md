@@ -362,10 +362,10 @@
 **Interfaces:**
 - Produces: `struct RideMapModel { init(track:segments:pins:); var polylines: [GaitPolyline]; var start, finish: Coordinate?; func nearest(lat:lon:) -> PointInfo? }`, `struct MapPin`; widok: SwiftUI `Map` z `MapPolyline` w kolorach chodów (szerokość 5 pt), `Annotation` start/meta/pinezki (dotknięcie → `AttachmentViewer`), legenda, przełącznik „Satelita / Teren / Mapa” = `.imagery` / `.hybrid(elevation: .realistic)` / `.standard`, domyślnie Satelita; dotknięcie śladu (`MapReader` → `nearest`) pokazuje czas, prędkość i chód.
 
-- [ ] **Step 1: Testy** — cztery testy [PLAN-A] Task 22 Step 1 (`polylinesBreakAtPauses`, `consecutiveSameGaitPointsShareOnePolyline`, `nearestPointInfo`, `pinsOnlyForMediaWithLocationInsideRideTime`); migawka legendy i przełącznika (sama mapa nie jest migawkowana — kafle z sieci).
-- [ ] **Step 2:** Implementacja; push → PASS.
+- [x] **Step 1: Testy** — cztery testy [PLAN-A] Task 22 Step 1 (`polylinesBreakAtPauses`, `consecutiveSameGaitPointsShareOnePolyline`, `nearestPointInfo`, `pinsOnlyForMediaWithLocationInsideRideTime`); migawka legendy i przełącznika (sama mapa nie jest migawkowana — kafle z sieci).
+- [x] **Step 2:** Implementacja; push → PASS.
 - [ ] **Step 3:** Kompilacja częściowa „Deweloper”; właściciel sprawdza ślad na satelicie ([WYM] 10.2).
-- [ ] **Step 4: Commit** — `feat(map): mapa jazdy MapKit z chodami, pinezkami i przelacznikiem widoku`
+- [x] **Step 4: Commit** — `feat(map): mapa jazdy MapKit z chodami, pinezkami i przelacznikiem widoku`
 
 ### Task 24: Eksport GPX = [PLAN-A] Task 23
 
