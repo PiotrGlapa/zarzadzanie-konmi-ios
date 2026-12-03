@@ -389,9 +389,9 @@
 - Modify: `HorselyKit/Store/SettingsStore.swift` (`rideWeatherEnabled = true`), `Background/BackgroundTasks.swift` (pobranie oczekujących przy odświeżaniu w tle i po odzyskaniu sieci — `NWPathMonitor`)
 - Test: `HorselyCore/Tests/HorselyCoreTests/WeatherTests.swift`, `HorselyKit/Tests/HorselyKitTests/WeatherFetcherTests.swift`
 
-- [ ] **Step 1: Testy** — lista [PLAN-A] Task 24 Step 1 (zaokrąglenie do 0,01°, archiwum dla starych jazd, wartości godziny startu, średnia długich jazd, brak godziny → `nil`, oczekujące → `fetched`, wyłączone → `disabled`, offline zostaje `pending`).
-- [ ] **Step 2:** Implementacja (żądanie bez identyfikatorów, `User-Agent: zarzadzanie-konmi`, sesja bez ciasteczek i pamięci podręcznej); push → PASS.
-- [ ] **Step 3: Commit** — `feat(ride): pogoda do jazd z Open-Meteo, takze po odzyskaniu zasiegu`
+- [x] **Step 1: Testy** — lista [PLAN-A] Task 24 Step 1 (zaokrąglenie do 0,01°, archiwum dla starych jazd, wartości godziny startu, średnia długich jazd, brak godziny → `nil`, oczekujące → `fetched`, wyłączone → `disabled`, offline zostaje `pending`).
+- [x] **Step 2:** Implementacja (żądanie bez identyfikatorów, `User-Agent: zarzadzanie-konmi`, sesja bez ciasteczek i pamięci podręcznej); push → PASS.
+- [x] **Step 3: Commit** — `feat(ride): pogoda do jazd z Open-Meteo, takze po odzyskaniu zasiegu`
 
 ---
 
