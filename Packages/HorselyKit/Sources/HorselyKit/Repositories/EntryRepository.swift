@@ -150,17 +150,22 @@ public final class EntryRepository: Sendable {
             for id in undo.operationIds {
                 if let operation = try access.operation(id), operation.state != .pending { return false }
             }
-            for id in undo.operationIds {
-                try access.deleteOperation(id, allowed: [.pending]).files.forEach(OutboxProcessor.release)
-            }
-            for step in undo.steps.reversed() {
-                if let previous = step.previous {
-                    try access.upsert([previous])
-                } else {
-                    try access.deleteHard(step.type, id: step.id)
-                }
-            }
+            try Self.revert(undo, access: access)
             return true
+        }
+    }
+
+    /// Wycofuje operacje czekające w kolejce i przywraca wiersze sprzed zapisu — wołający sprawdził już, że wolno.
+    static func revert(_ undo: EntryUndo, access: RecordAccess) throws {
+        for id in undo.operationIds {
+            try access.deleteOperation(id, allowed: [.pending]).files.forEach(OutboxProcessor.release)
+        }
+        for step in undo.steps.reversed() {
+            if let previous = step.previous {
+                try access.upsert([previous])
+            } else {
+                try access.deleteHard(step.type, id: step.id)
+            }
         }
     }
 

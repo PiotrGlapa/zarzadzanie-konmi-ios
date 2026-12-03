@@ -367,8 +367,11 @@ private struct RideControls: View {
 
 /// Mały ślad jazdy (Android `TrackCanvas` sprzed mapy, decyzja R4): linia przez zapisane punkty, dopasowana do ramki, z kropką startu
 /// i bieżącego położenia. Bez współrzędnych w opisie dla czytnika ekranu — tylko „Ślad jazdy”. Mapa MapKit — Task 23.
+/// Z `segments` (szczegóły treningu) ślad ma kolory chodów, urywa się na pauzie, a start i meta mają kolory z Androida.
 struct RideTrackPreview: View {
     let track: Track
+    /// `nil` — ślad w jednym kolorze (nagrywanie, karta nagrania, przycinanie).
+    var segments: [GaitSegment]?
 
     var body: some View {
         Canvas { context, size in
@@ -381,8 +384,10 @@ struct RideTrackPreview: View {
             let minLon = longitudes.min() ?? first.lon, maxLon = longitudes.max() ?? first.lon
             // Rzut równoodległościowy: stopień długości jest krótszy o cos(szerokości).
             let lonScale = cos((minLat + maxLat) / 2 * .pi / 180)
-            let spanX = max((maxLon - minLon) * lonScale, 1e-9)
-            let spanY = max(maxLat - minLat, 1e-9)
+            // Przy kolorach chodów najmniejszy rysowany obszar to ok. 20 m — stojący ślad nie rośnie do rozmiarów szumu GPS.
+            let minSpan = segments == nil ? 1e-9 : 20 / 111_320.0
+            let spanX = max((maxLon - minLon) * lonScale, minSpan)
+            let spanY = max(maxLat - minLat, minSpan)
             let width = max(size.width - 2 * inset, 1), height = max(size.height - 2 * inset, 1)
             let scale = min(width / spanX, height / spanY)
             let offsetX = inset + (width - spanX * scale) / 2
@@ -390,15 +395,27 @@ struct RideTrackPreview: View {
             func position(_ point: TrackPoint) -> CGPoint {
                 CGPoint(x: offsetX + (point.lon - minLon) * lonScale * scale, y: offsetY + (maxLat - point.lat) * scale)
             }
-            var path = Path()
-            path.move(to: position(first))
-            for point in points.dropFirst() { path.addLine(to: position(point)) }
-            context.stroke(path, with: .color(HorselyColor.primary), style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+            let line = StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round)
+            if let segments {
+                for run in RideDetail.gaitRuns(track, segments: segments) {
+                    var path = Path()
+                    path.move(to: position(points[run.firstIndex]))
+                    for index in (run.firstIndex + 1) ... run.lastIndex { path.addLine(to: position(points[index])) }
+                    context.stroke(path, with: .color(run.gait.map(GaitColors.of) ?? HorselyColor.primary), style: line)
+                }
+            } else {
+                var path = Path()
+                path.move(to: position(first))
+                for point in points.dropFirst() { path.addLine(to: position(point)) }
+                context.stroke(path, with: .color(HorselyColor.primary), style: line)
+            }
             let start = position(first)
-            context.fill(Path(ellipseIn: CGRect(x: start.x - 5, y: start.y - 5, width: 10, height: 10)), with: .color(HorselyColor.primary))
+            let startColor = segments == nil ? HorselyColor.primary : GaitColors.start
+            context.fill(Path(ellipseIn: CGRect(x: start.x - 5, y: start.y - 5, width: 10, height: 10)), with: .color(startColor))
             if let last = points.last, points.count > 1 {
                 let end = position(last)
-                context.fill(Path(ellipseIn: CGRect(x: end.x - 6, y: end.y - 6, width: 12, height: 12)), with: .color(HorselyColor.error))
+                let endColor = segments == nil ? HorselyColor.error : GaitColors.finish
+                context.fill(Path(ellipseIn: CGRect(x: end.x - 6, y: end.y - 6, width: 12, height: 12)), with: .color(endColor))
             }
         }
         .accessibilityElement()

@@ -156,6 +156,7 @@ enum HorselyColor {
     static var onSecondaryContainer: Color { Palette.onSecondaryContainer.color }
     static var error: Color { Palette.error.color }
     static var onError: Color { Palette.onError.color }
+    static var tertiary: Color { Palette.tertiary.color }
     static var tertiaryContainer: Color { Palette.tertiaryContainer.color }
     static var onTertiaryContainer: Color { Palette.onTertiaryContainer.color }
     static var errorContainer: Color { Palette.errorContainer.color }

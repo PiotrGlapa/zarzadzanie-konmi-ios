@@ -64,7 +64,7 @@ public enum InstantText {
 
     /// Pełne milisekundy od epoki, w dół (`Instant.toEpochMilli()`). Najpierw zaokrąglenie do mikrosekund (`localDateTime`), żeby
     /// niedokładność `Double` nie gubiła milisekundy (`…19999.9999 ms` to `…20000`).
-    static func epochMillis(_ date: Date) -> Int64 {
+    public static func epochMillis(_ date: Date) -> Int64 {
         let local = localDateTime(date)
         let seconds = local.date.dayNumber * 86_400 + local.hour * 3600 + local.minute * 60 + local.second
         return Int64(seconds) * 1000 + Int64(local.nanosecond / 1_000_000)

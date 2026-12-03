@@ -39,6 +39,8 @@ struct EntryDetailView: View {
     @State private var editing: EntryFormModel?
     @State private var confirmingDelete = false
     @State private var banner: BannerMessage?
+    /// Nagranie jazdy treningu (sekcja „Statystyki jazdy”); `nil` — to nie trening.
+    @State private var ride: RideDetailModel?
 
     private var kind: FormKind? { FormKind(recordType: route.recordType) }
 
@@ -71,6 +73,21 @@ struct EntryDetailView: View {
         contacts = (try? await environment.entries.allContacts()) ?? []
         competitions = (try? await environment.entries.competitions()) ?? []
         isLoaded = true
+        await loadRide()
+    }
+
+    /// Model nagrania żyje tak długo jak ekran; zmiana konia treningu (po usunięciu nagrania) tworzy nowy, bo od konia zależą parametry.
+    private func loadRide() async {
+        guard let training = record as? LocalTraining else {
+            ride = nil
+            return
+        }
+        if ride?.trainingId != training.id || ride?.horseId != training.horseId {
+            ride = RideDetailModel(
+                trainingId: training.id, horseId: training.horseId, recordings: environment.recordings, parameters: environment.rideParameters
+            )
+        }
+        await ride?.reload()
     }
 
     private func draft(_ record: any LocalRecord) -> EntryDraft {
@@ -99,6 +116,9 @@ struct EntryDetailView: View {
                 .padding(.top, Spacing.between)
                 ForEach(Array(FormSpec.sections(for: kind).enumerated()), id: \.offset) { _, section in
                     sectionView(section, kind: kind, draft: draft, record: record)
+                }
+                if let ride {
+                    TrainingRideSection(model: ride) { banner = $0 }.id(ObjectIdentifier(ride))
                 }
                 if let owner = Self.attachmentOwner(record, mode: environment.workMode, capabilities: environment.capabilities) {
                     AttachmentsSection(owner: owner).padding(.top, Spacing.beforeSection)

@@ -25,6 +25,28 @@ public enum RecordingWriteError: Error, Equatable, Sendable {
     case projected
 }
 
+/// Los zmiany nagrania po zapisie i próbie wysłania od razu (Android `SaveOutcome`).
+public enum RecordingSendStatus: Sendable, Equatable {
+    /// Program przyjął zmianę; w trybie samodzielnym zmiana jest po prostu zapisana.
+    case saved
+    /// Zmiana czeka w kolejce na wysłanie.
+    case queued
+    /// Program ma inną wersję rekordu — decyzja w „Konflikty”.
+    case conflict
+    /// Program odrzucił zmianę — operacja czeka w kolejce jako „Wymaga poprawy”.
+    case rejected(ApiProblem)
+}
+
+/// Usunięcie nagrania: wynik reguł, los wysłania i to, czego trzeba do „Cofnij” (`RecordingRepository.undoDelete`).
+public struct RecordingDeletion: Sendable {
+    public let result: EntryResult
+    public let status: RecordingSendStatus
+    /// „Cofnij” wolno zaproponować: repozytorium na to pozwala (`EntryUndo.isAvailable`) i usunięcie na pewno nie dotarło do programu.
+    public let canUndo: Bool
+    /// Trasa sprzed usunięcia — usunięcie online zabiera ją z telefonu razem z wierszem, więc „Cofnij” kładzie ją z powrotem.
+    let track: StoredTrack?
+}
+
 /// Nagrania jazd (3.0; `RecordingRepository.kt` i `WriteService.createRecording/replaceRecording/deleteRecording` Androida 3.0.2):
 /// online — rekord `Pending` + operacja `PutRecording` w kolejce (zależna od treningu, jeśli ten jeszcze czeka; kolejne zmiany
 /// czekającego nagrania zlewają się w jedną operację), w trybie samodzielnym — rekord `Local` bez kolejki. Punkty trasy leżą w magazynie
@@ -130,6 +152,17 @@ public final class RecordingRepository: Sendable {
     /// - Returns: operacje kolejki tego zapisu (puste w trybie samodzielnym).
     @discardableResult
     public func replace(recordingId: String, recording: Recording, track: Track) async throws -> [String] {
+        let operationIds = try await write(recordingId: recordingId, recording: recording, track: track)
+        _ = await send(operationIds)
+        return operationIds
+    }
+
+    /// Jak `replace`, ale z losem wysłania — szczegóły treningu („Przytnij”, „Przelicz”) mówią użytkownikowi, co się stało ze zmianą.
+    public func save(recordingId: String, recording: Recording, track: Track) async throws -> RecordingSendStatus {
+        await send(try await write(recordingId: recordingId, recording: recording, track: track))
+    }
+
+    private func write(recordingId: String, recording: Recording, track: Track) async throws -> [String] {
         let (data, prepared) = try Self.prepare(recording, track)
         let standalone = self.standalone
         let moment = now()
@@ -165,22 +198,74 @@ public final class RecordingRepository: Sendable {
             try OnlineWrites.queue(operation, access: access, now: moment, into: &applied)
             return applied.operationIds
         }
-        if !operationIds.isEmpty { await send(operationIds) }
         return operationIds
     }
 
     /// Usunięcie nagrania: online `DELETE` z wersją bazową (nagranie czekające w kolejce znika razem z operacją), w trybie samodzielnym
     /// do kosza (trasa czeka w nim razem z nagraniem).
     public func delete(recordingId: String) async throws -> EntryResult {
-        let entries = EntryRepository(store: store, dates: dates, mode: mode)
-        let result = try await entries.delete(.trainingRecording, id: recordingId)
-        if let ids = result.saved?.operationIds, !ids.isEmpty { await send(ids) }
-        return result
+        try await remove(recordingId: recordingId).result
     }
 
-    private func send(_ operationIds: [String]) async {
-        guard let processor else { return }
-        for id in operationIds { _ = await processor.sendNow(id) }
+    /// Jak `delete`, ale z losem wysłania i danymi do „Cofnij”.
+    public func remove(recordingId: String) async throws -> RecordingDeletion {
+        let dates = self.dates
+        let online = !standalone
+        let moment = now()
+        let (result, track) = try await store.write { access -> (EntryResult, StoredTrack?) in
+            let track = try access.track(recordingId: recordingId)
+            let result = try EntryRepository.apply(
+                { $0.delete(.trainingRecording, id: recordingId) }, access: access, dates: dates, online: online, now: moment
+            )
+            return (result, track)
+        }
+        guard let saved = result.saved else { return RecordingDeletion(result: result, status: .saved, canUndo: false, track: nil) }
+        let status = await send(saved.operationIds)
+        var canUndo = saved.undo.isAvailable
+        if canUndo {
+            let ids = saved.operationIds
+            canUndo = try await store.read { access in try Self.untouched(access, ids) }
+        }
+        return RecordingDeletion(result: result, status: status, canUndo: canUndo, track: track)
+    }
+
+    /// „Cofnij” usunięcia: nagranie wraca z kosza (tryb samodzielny) albo do telefonu razem z trasą, a operacja wypada z kolejki.
+    /// `false` — cofnięcie nie jest oferowane albo usunięcie zdążyło już wyjść do programu; wtedy nic się nie zmienia.
+    @discardableResult
+    public func undoDelete(_ deletion: RecordingDeletion) async throws -> Bool {
+        guard deletion.canUndo, let undo = deletion.result.saved?.undo else { return false }
+        let track = deletion.track
+        return try await store.write { access in
+            guard try Self.untouched(access, undo.operationIds) else { return false }
+            try EntryRepository.revert(undo, access: access)
+            if let track, try access.track(recordingId: track.recordingId) == nil { try access.putTrack(track) }
+            return true
+        }
+    }
+
+    /// Każda z operacji nadal czeka w kolejce i nie było próby, która mogła dotrzeć do programu.
+    private static func untouched(_ access: RecordAccess, _ operationIds: [String]) throws -> Bool {
+        for id in operationIds {
+            guard let operation = try access.operation(id), operation.state == .pending, operation.attempts == 0 else { return false }
+        }
+        return true
+    }
+
+    /// Próba wysłania od razu (jak `WriteFlow` Androida); bez `processor` operacje tylko czekają w kolejce.
+    @discardableResult
+    private func send(_ operationIds: [String]) async -> RecordingSendStatus {
+        guard !operationIds.isEmpty else { return .saved }
+        guard let processor else { return .queued }
+        var status = RecordingSendStatus.saved
+        for id in operationIds {
+            switch await processor.sendNow(id) {
+            case .sent, .alreadyHandled: break
+            case let .rejected(problem): status = .rejected(problem)
+            case .conflict: status = .conflict
+            case .queued: if status == .saved { status = .queued }
+            }
+        }
+        return status
     }
 
     // MARK: Odczyt

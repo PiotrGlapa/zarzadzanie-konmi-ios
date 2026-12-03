@@ -6,13 +6,15 @@ import SwiftUI
 /// śladu, przeliczone kafle (dystans, czas, chody) i „Zastosuj” z sekundami odciętymi z początku i z końca. Android ma jeden suwak z dwoma
 /// uchwytami (`RangeSlider`); SwiftUI go nie ma, więc są dwa suwaki — „Usuń z początku” i „Usuń z końca” — każdy z własnym opisem dla
 /// VoiceOver. Podgląd liczy się po puszczeniu suwaka (`TrimPreview`, ten sam kod co zapis). Wynik wolno zastosować tylko, gdy zostają co
-/// najmniej 2 punkty (`refused` — wołający odmówił). Ekran nie zna zapisu — używa go ekran zakończenia jazdy, a w Task 22 szczegóły treningu.
+/// najmniej 2 punkty (`refused` — wołający odmówił). Ekran nie zna zapisu — używa go ekran zakończenia jazdy i szczegóły treningu
+/// (`failure` — błąd zapisu przycięcia).
 struct TrimView: View {
     let track: Track
     let endedAtMillis: Int64
     let params: EffectiveRideParameters
     let totalSeconds: Int
     var refused = false
+    var failure: String?
     let onApply: (_ cutStartSeconds: Int, _ cutEndSeconds: Int) -> Void
     let onBack: () -> Void
 
@@ -47,6 +49,10 @@ struct TrimView: View {
                 }
                 if preview.tooLittle || refused {
                     Text("ride_trim_too_much").font(.body).foregroundStyle(HorselyColor.error).accessibilityIdentifier("trim-error")
+                }
+                if let failure {
+                    Text(failure).font(.body).foregroundStyle(HorselyColor.error).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("trim-failure")
                 }
                 Button {
                     onApply(preview.cutStartSeconds, preview.cutEndSeconds)

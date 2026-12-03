@@ -8,6 +8,9 @@ enum GaitColors {
     static let walk = Color(hex: 0x43A047)
     static let trot = Color(hex: 0xFB8C00)
     static let canter = Color(hex: 0xE53935)
+    /// Znaczniki startu i mety śladu w kolorach chodów (Android `TrackCanvas.kt`).
+    static let start = Color(hex: 0x1E88E5)
+    static let finish = Color(hex: 0x212121)
 
     static func of(_ gait: Gait) -> Color {
         switch gait {

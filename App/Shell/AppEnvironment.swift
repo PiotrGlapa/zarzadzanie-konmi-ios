@@ -63,6 +63,8 @@ final class AppEnvironment {
     @ObservationIgnored let entries: EntryRepository
     @ObservationIgnored let reminders: ReminderRepository
     @ObservationIgnored let trainings: TrainingRepository
+    /// Nagrania jazd: szczegóły treningu z nagraniem (przycinanie, przeliczanie, kosz) i dystans na listach (Task 22).
+    @ObservationIgnored let recordings: RecordingRepository
     /// JEDYNY sklep sesji nagrywania (kontroler nagrywania i pasek NAG-01 dzielą tę instancję — Task 15).
     @ObservationIgnored let rideSessions: RideSessionStore
     /// JEDYNY kontroler nagrywania jazdy (aktor z maszyną `RideRecorder`).
@@ -220,6 +222,10 @@ final class AppEnvironment {
         self.outbox = OutboxProcessor(store: store, client: client, capabilities: capabilitiesOf, log: { log.log("queue", $0) }, uploadProgress: { id, sent, total in
             Task { @MainActor in progress.update(operationId: id, sent: sent, total: total) }
         })
+        self.recordings = RecordingRepository(
+            store: store, mode: currentMode, client: client, capabilities: capabilitiesOf, processor: outbox, dates: dates,
+            log: { log.log(RideRecordingController.logCategory, $0) }
+        )
         self.resolver = ConflictResolver(store: store, client: client, capabilities: capabilitiesOf)
         self.pairing = PairingService(store: store, client: client, secrets: secretStore, files: files)
         self.reports = ReportRepository(store: store, client: client, mode: currentMode, dates: dates)
