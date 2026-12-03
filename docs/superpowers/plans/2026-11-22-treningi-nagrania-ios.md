@@ -374,9 +374,9 @@
 - Modify: `RideMapView`/`RideStatsSection` („Udostępnij trasę (GPX)” przez `ShareLink` z plikiem tymczasowym `application/gpx+xml`)
 - Test: `HorselyCore/Tests/HorselyCoreTests/GpxWriterTests.swift`
 
-- [ ] **Step 1: Testy** — trzy testy [PLAN-A] Task 23 (`XMLParser`), w tym `fileNameFromHorseDateAndType` → `Grom_2026-11-12_Teren.gpx`, oraz `gpxEqualsAndroidForSameTrack` (ten sam `krotka.json` → ten sam tekst co Android, jeśli Android ma plik wzorcowy GPX; inaczej porównanie punktów).
-- [ ] **Step 2:** Implementacja; push → PASS.
-- [ ] **Step 3: Commit** — `feat(map): udostepnianie trasy jako GPX 1.1`
+- [x] **Step 1: Testy** — trzy testy [PLAN-A] Task 23 (`XMLParser`), w tym `fileNameFromHorseDateAndType` → `Grom_2026-11-12_Teren.gpx`, oraz `gpxEqualsAndroidForSameTrack` (ten sam `krotka.json` → ten sam tekst co Android, jeśli Android ma plik wzorcowy GPX; inaczej porównanie punktów).
+- [x] **Step 2:** Implementacja; push → PASS.
+- [x] **Step 3: Commit** — `feat(map): udostepnianie trasy jako GPX 1.1`
 
 ---
 
