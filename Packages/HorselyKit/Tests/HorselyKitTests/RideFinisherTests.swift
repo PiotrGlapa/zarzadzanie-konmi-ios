@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import HorselyCore
 import Synchronization
 import Testing
@@ -48,6 +49,7 @@ struct RideFinisherTests {
         let attachments: AttachmentStore
         let trainings: TrainingRepository
         let mediaRoot: URL
+        let kept: URL
         let calls: Calls
     }
 
@@ -71,7 +73,11 @@ struct RideFinisherTests {
         let deps = RideSaveDeps(
             attachments: attachments,
             mediaURL: { URL(string: $0) },
-            releaseMedia: { uris in calls.released.withLock { $0 += uris } },
+            releaseMedia: { uris in
+                calls.released.withLock { $0 += uris }
+                for uri in uris { if let url = URL(string: uri) { try? FileManager.default.removeItem(at: url) } }
+            },
+            keptDirectory: mediaRoot.appendingPathComponent(RideMediaKeeper.keptDirectoryName, isDirectory: true),
             scheduleVideoPreparation: {
                 let states = (try? await store.read { try $0.operations().filter { $0.kind == .createAttachment }.map(\.state) }) ?? []
                 calls.scheduled.withLock { $0.append(states) }
@@ -82,7 +88,7 @@ struct RideFinisherTests {
         )
         return Setup(
             store: store, sessions: store.makeRideSessionStore(), attachments: attachments, trainings: TrainingRepository(entries: entries, ride: deps),
-            mediaRoot: mediaRoot, calls: calls
+            mediaRoot: mediaRoot, kept: mediaRoot.appendingPathComponent(RideMediaKeeper.keptDirectoryName, isDirectory: true), calls: calls
         )
     }
 
@@ -100,7 +106,9 @@ struct RideFinisherTests {
     }
 
     /// Zakończona jazda: punkty co 5 s od 0 do `seconds` (albo jeden punkt) i pliki z jazdy (filmy z czasem i miejscem).
-    private func seedRide(_ setup: Setup, seconds: Int, singlePoint: Bool = false, videos: Int = 0) async throws -> String {
+    private func seedRide(
+        _ setup: Setup, seconds: Int, singlePoint: Bool = false, videos: Int = 0, others: [(name: String, contentType: String)] = []
+    ) async throws -> String {
         let id = try await setup.sessions.start(horse: grom, params: params, startedAtMillis: Self.start)
         let recorder = RideRecorder(startedAtMillis: Self.start, thresholds: params.thresholds)
         let seconds = singlePoint ? [0] : Array(stride(from: 0, through: seconds, by: 5))
@@ -112,6 +120,13 @@ struct RideFinisherTests {
             try await setup.sessions.addMedia(
                 sessionId: id, uri: file.absoluteString, contentType: "video/quicktime", capturedAt: Date(timeIntervalSince1970: 1_788_000_060 + Double(index)),
                 lat: 52.2297, lon: 21.0122
+            )
+        }
+        for other in others {
+            let file = setup.mediaRoot.appendingPathComponent(other.name)
+            try Data("plik z jazdy".utf8).write(to: file)
+            try await setup.sessions.addMedia(
+                sessionId: id, uri: file.absoluteString, contentType: other.contentType, capturedAt: Date(timeIntervalSince1970: 1_788_000_100), lat: nil, lon: nil
             )
         }
         try await setup.sessions.setState(sessionId: id, state: .finished, endedAtMillis: Self.start + Int64(seconds.last ?? 0) * 1_000)
@@ -286,6 +301,61 @@ struct RideFinisherTests {
         #expect(try await setup.store.count(.attachment) == 1)
     }
 
+    /// Runda poprawek 1 (I1): błąd przygotowania pliku inny niż odrzucenie przez zasady plików (tu: przerwanie zadania, np. po zejściu
+    /// aplikacji w tło) przerywa zapis — nic nie powstaje, sesja i wszystkie pliki jazdy zostają.
+    @Test func filePreparationFailureAbortsSaveAndKeepsRideFiles() async throws {
+        let setup = try makeSetup()
+        try await seedHorseAndTypes(setup)
+        let id = try await seedRide(setup, seconds: 600, videos: 2)
+        let ride = try await RideFinisher(sessions: setup.sessions).finish(sessionId: id)
+        let trainings = setup.trainings
+        let entry = input(ride)
+
+        let outcome = await Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await trainings.createWithRecording(entry, ride: ride)
+        }.result
+
+        #expect(throws: CancellationError.self) { try outcome.get() }
+        #expect(try await operations(setup).isEmpty)
+        #expect(try await setup.store.count(.training) == 0)
+        #expect(try await setup.store.count(.attachment) == 0)
+        #expect(outboxFiles(setup).isEmpty)
+        #expect(setup.calls.released.withLock { $0 }.isEmpty, "żaden plik jazdy nie został zwolniony")
+        let kept = try await setup.sessions.load(sessionId: id)
+        #expect(kept.media.count == 2)
+        for item in kept.media { #expect(FileManager.default.fileExists(atPath: try #require(URL(string: item.uri)).path)) }
+    }
+
+    /// Runda poprawek 1 (I1): plik odrzucony przez zasady plików jest pomijany (jak w Androidzie), ale jego oryginał nie ginie — kopia
+    /// w `ride-media/kept/`; reszta jazdy się zapisuje.
+    @Test func rejectedRideFileIsSkippedButKeptInTheApp() async throws {
+        let setup = try makeSetup()
+        try await seedHorseAndTypes(setup)
+        let id = try await seedRide(setup, seconds: 600, videos: 1, others: [("program.exe", "application/x-msdownload")])
+        let ride = try await RideFinisher(sessions: setup.sessions).finish(sessionId: id)
+
+        try await setup.trainings.createWithRecording(input(ride), ride: ride)
+
+        #expect(try await operations(setup).map(\.kind) == [.createTraining, .putRecording, .createAttachment])
+        #expect(try FileManager.default.contentsOfDirectory(atPath: setup.kept.path) == ["program.exe"])
+        #expect(try Data(contentsOf: setup.kept.appendingPathComponent("program.exe")) == Data("plik z jazdy".utf8))
+        #expect(setup.calls.released.withLock { $0 }.count == 2)
+    }
+
+    @Test func failedSaveRemovesTheKeptCopyOfARejectedFile() async throws {
+        struct Boom: Error {}
+        let setup = try makeSetup(beforeCommit: { _ in throw Boom() })
+        try await seedHorseAndTypes(setup)
+        let id = try await seedRide(setup, seconds: 600, others: [("program.exe", "application/x-msdownload")])
+        let ride = try await RideFinisher(sessions: setup.sessions).finish(sessionId: id)
+
+        await #expect(throws: Boom.self) { try await setup.trainings.createWithRecording(input(ride), ride: ride) }
+
+        #expect(((try? FileManager.default.contentsOfDirectory(atPath: setup.kept.path)) ?? []).isEmpty, "oryginał został w sesji — kopia niepotrzebna")
+        #expect(FileManager.default.fileExists(atPath: setup.mediaRoot.appendingPathComponent("program.exe").path))
+    }
+
     // MARK: Anuluj
 
     /// Bez zgody na galerię pliki z jazdy przenoszą się do `kept/`, sesja znika, a wynik mówi, ile plików zostało w aplikacji.
@@ -301,6 +371,59 @@ struct RideFinisherTests {
         #expect(count == 2)
         #expect(Set(try FileManager.default.contentsOfDirectory(atPath: kept.path)) == ["film-0.mov", "film-1.mov"])
         await #expect(throws: (any Error).self) { try await sessions.load(sessionId: id) }
+    }
+
+    /// Runda poprawek 1 (I4): pliku nie da się zachować ani w galerii, ani w `kept/` — odrzucenie się przerywa, sesja i pliki zostają;
+    /// ponowienie po naprawie przenosi pliki, nic nie ginie.
+    @Test func discardStopsWhenAFileCannotBeKept() async throws {
+        let setup = try makeSetup()
+        let id = try await seedRide(setup, seconds: 600, videos: 2)
+        let sessions = setup.sessions
+        // `kept` jest plikiem, więc nie da się w nim utworzyć katalogu ani niczego przenieść.
+        try Data("x".utf8).write(to: setup.kept)
+        let broken = RideMediaKeeper(gallery: FakeGallery(allows: false), mediaURL: { URL(string: $0) }, keptDirectory: setup.kept)
+
+        await #expect(throws: (any Error).self) {
+            try await RideDiscard(store: sessions, keeper: broken) { try await sessions.discard(sessionId: $0) }.run(sessionId: id)
+        }
+
+        let loaded = try await sessions.load(sessionId: id)
+        #expect(loaded.media.count == 2, "sesja zostaje")
+        for item in loaded.media { #expect(FileManager.default.fileExists(atPath: try #require(URL(string: item.uri)).path)) }
+
+        try FileManager.default.removeItem(at: setup.kept)
+        let keeper = RideMediaKeeper(gallery: FakeGallery(allows: false), mediaURL: { URL(string: $0) }, keptDirectory: setup.kept)
+        let count = try await RideDiscard(store: sessions, keeper: keeper) { try await sessions.discard(sessionId: $0) }.run(sessionId: id)
+        #expect(count == 2)
+        #expect(Set(try FileManager.default.contentsOfDirectory(atPath: setup.kept.path)) == ["film-0.mov", "film-1.mov"])
+    }
+
+    /// Ponowne „Anuluj” po częściowym zachowaniu albo plik o tej samej nazwie z innej jazdy: nic w `kept/` nie jest nadpisywane.
+    @Test func keptFilesAreNeverOverwritten() async throws {
+        let setup = try makeSetup()
+        try FileManager.default.createDirectory(at: setup.kept, withIntermediateDirectories: true)
+        try Data("wcześniejszy".utf8).write(to: setup.kept.appendingPathComponent("film-0.mov"))
+        let id = try await seedRide(setup, seconds: 600, videos: 1)
+        let keeper = RideMediaKeeper(gallery: FakeGallery(allows: false), mediaURL: { URL(string: $0) }, keptDirectory: setup.kept)
+        let sessions = setup.sessions
+
+        _ = try await RideDiscard(store: sessions, keeper: keeper) { try await sessions.discard(sessionId: $0) }.run(sessionId: id)
+
+        let names = try FileManager.default.contentsOfDirectory(atPath: setup.kept.path)
+        #expect(names.count == 2)
+        #expect(try Data(contentsOf: setup.kept.appendingPathComponent("film-0.mov")) == Data("wcześniejszy".utf8))
+    }
+
+    /// Runda poprawek 1 (I4): bez listy plików jazdy odrzucenie się nie zaczyna (nic nie jest usuwane).
+    @Test func discardStopsWhenTheMediaListCannotBeRead() async throws {
+        let empty = RideSessionStore(db: try DatabaseQueue())
+        let keeper = RideMediaKeeper(gallery: FakeGallery(allows: true), mediaURL: { URL(string: $0) }, keptDirectory: FileManager.default.temporaryDirectory)
+        let calls = Calls()
+
+        await #expect(throws: (any Error).self) {
+            try await RideDiscard(store: empty, keeper: keeper) { id in calls.released.withLock { $0.append(id) } }.run(sessionId: "s1")
+        }
+        #expect(calls.released.withLock { $0 }.isEmpty, "odrzucenie nie zostało wywołane")
     }
 
     @Test func discardWithGalleryAccessKeepsNothingInTheApp() async throws {

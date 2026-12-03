@@ -19,6 +19,11 @@ final class FakeRideFinishPorts: RideFinishPorts {
     var saveError: (any Error)?
     var discardFails = false
     var keptOnDiscard = 0
+    /// Wstrzymanie zapisu albo odrzucenia w połowie (przeplot zapisu z odrzuceniem).
+    var holdSave = false
+    var holdDiscard = false
+    private(set) var saveStarted = false
+    private(set) var discardStarted = false
     private(set) var saved: [(input: TrainingInput, ride: FinishedRide)] = []
     private(set) var discarded: [String] = []
     let zone = TimeZone(identifier: "Europe/Warsaw")!
@@ -44,12 +49,16 @@ final class FakeRideFinishPorts: RideFinishPorts {
     }
 
     func save(_ input: TrainingInput, ride: FinishedRide) async throws -> EntrySaved {
+        saveStarted = true
+        while holdSave { await Task.yield() }
         if let saveError { throw saveError }
         saved.append((input, ride))
         return EntrySaved(record: nil, effects: [], warnings: [:], batchId: nil, undo: EntryUndo.combine([]))
     }
 
     func discard(sessionId: String) async throws -> Int {
+        discardStarted = true
+        while holdDiscard { await Task.yield() }
         if discardFails { throw Failure() }
         discarded.append(sessionId)
         return keptOnDiscard
@@ -230,6 +239,91 @@ final class FinishRideFlowLogicTests: XCTestCase {
 
         XCTAssertNil(model.exit)
         XCTAssertEqual(model.message, tr(RideRecovery.discardFailedKey))
+        XCTAssertFalse(model.discarding)
+        XCTAssertEqual(model.form?.isLocked, false, "po nieudanym odrzuceniu można zapisać")
+    }
+
+    /// Runda poprawek 1 (I2): ponowne `.task` widoku (np. po zamknięciu przycinania na pełnym ekranie) nie buduje formularza od nowa —
+    /// przycięcie i wpisane pola zostają.
+    func testReloadKeepsTrimAndTypedFields() async throws {
+        let ports = FakeRideFinishPorts(ride: FinishRideFixtures.ride(), types: types)
+        let model = await loaded(ports)
+        let form = try XCTUnwrap(model.form)
+        model.openTrim()
+        model.applyTrim(cutStartSeconds: 0, cutEndSeconds: 10 * 60)
+        form.draft.duration = "55"
+        form.draft.trainingTypeId = "type-dressage"
+        let trimmed = model.ride
+
+        await model.load()
+
+        XCTAssertTrue(model.form === form)
+        XCTAssertEqual(model.ride, trimmed)
+        XCTAssertEqual(form.ride, trimmed)
+        XCTAssertEqual(form.draft.duration, "55")
+        XCTAssertEqual(form.draft.trainingTypeId, "type-dressage")
+        XCTAssertFalse(model.shortDialog)
+    }
+
+    /// Ponowna próba po błędzie wczytania nadal działa.
+    func testLoadRetriesAfterFailure() async {
+        let ports = FakeRideFinishPorts(ride: nil, types: types)
+        let model = await loaded(ports)
+        XCTAssertEqual(model.phase, .failed)
+
+        ports.ride = FinishRideFixtures.ride()
+        await model.load()
+
+        XCTAssertEqual(model.phase, .ready)
+        XCTAssertNotNil(model.form)
+    }
+
+    /// Runda poprawek 1 (I3): w czasie odrzucania „Zapisz” nic nie robi (formularz zablokowany).
+    func testSaveIsBlockedWhileDiscarding() async throws {
+        let env = makeEnvironment(mode: .standalone, variant: .light)
+        let ports = FakeRideFinishPorts(ride: FinishRideFixtures.ride(), types: types)
+        let model = await loaded(ports)
+        let form = try XCTUnwrap(model.form)
+        ports.holdDiscard = true
+
+        let discarding = Task { await model.confirmCancel() }
+        while !ports.discardStarted { await Task.yield() }
+        XCTAssertTrue(model.discarding)
+        XCTAssertTrue(form.isLocked)
+
+        let saved = await form.save(using: env)
+        XCTAssertNil(saved)
+        XCTAssertTrue(ports.saved.isEmpty, "zapis nie ruszył w czasie odrzucania")
+
+        ports.holdDiscard = false
+        await discarding.value
+        XCTAssertEqual(model.exit, .discarded(kept: 0))
+        XCTAssertTrue(ports.saved.isEmpty)
+    }
+
+    /// Runda poprawek 1 (I3): w czasie zapisu odrzucenie nic nie robi — także zanim widok przekaże sygnał `onSavingChanged`.
+    func testDiscardIsBlockedWhileSaving() async throws {
+        let env = makeEnvironment(mode: .standalone, variant: .light)
+        let ports = FakeRideFinishPorts(ride: FinishRideFixtures.ride(seconds: 30, pause: nil), types: types)
+        let model = await loaded(ports)
+        let form = try XCTUnwrap(model.form)
+        model.keepShortRide()
+        ports.holdSave = true
+
+        let saving = Task { await form.save(using: env) }
+        while !ports.saveStarted { await Task.yield() }
+        XCTAssertTrue(model.saving)
+
+        model.requestCancel()
+        XCTAssertFalse(model.cancelDialog)
+        await model.confirmCancel()
+        await model.discardShortRide()
+        XCTAssertTrue(ports.discarded.isEmpty, "odrzucenie nie ruszyło w czasie zapisu")
+
+        ports.holdSave = false
+        let saved = await saving.value
+        XCTAssertNotNil(saved)
+        XCTAssertEqual(ports.saved.count, 1)
     }
 
     /// Android: `short ride proposes discard`.
