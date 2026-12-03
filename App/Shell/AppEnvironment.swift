@@ -83,15 +83,15 @@ final class AppEnvironment {
     @ObservationIgnored private var weatherStarted = false
     /// Pogoda czeka na ponowienie (ustawia `HorselyApp`: zadanie w tle, gdy nie planuje go tryb z serwerem).
     @ObservationIgnored var scheduleWeatherRetry: @MainActor () -> Void = {}
-    /// Parametry jazdy konia przy starcie nagrywania. Do Task 26 (ustawienia jazd i profil konia) — wartości wbudowane (`RideDefaults.builtIn`).
-    @ObservationIgnored var rideParameters: @Sendable (_ horseId: String) async -> EffectiveRideParameters = { _ in
-        RideParameters.resolve(RideDefaults.builtIn, nil)
-    }
-    /// „Obecne ustawienia konia” w szczegółach nagrania („Przelicz z obecnymi ustawieniami konia”, STA-05); `nil` — nieznane: nie ma
-    /// oferty ani przeliczenia. Task 26 (ustawienia jazd i profil konia) podłącza tu prawdziwe parametry (Android
-    /// `RideSettingsRepository.effective`). Wartości wbudowane z `rideParameters` nie mogą ich udawać — przeliczenie nadpisałoby
-    /// w programie statystyki policzone z progami konia.
-    @ObservationIgnored var currentHorseParameters: @Sendable (_ horseId: String) async -> EffectiveRideParameters? = { _ in nil }
+    /// Ustawienia domyślne jazd i profile jazd koni (PAR-01…PAR-04).
+    @ObservationIgnored let rideSettings: RideSettingsRepository
+    /// Parametry jazdy konia przy starcie nagrywania: obowiązujące z `rideSettings` (profil konia i ustawienia domyślne). Gdy magazynu nie
+    /// da się odczytać, jazda startuje na wartościach wbudowanych.
+    @ObservationIgnored var rideParameters: @Sendable (_ horseId: String) async -> EffectiveRideParameters
+    /// „Obecne ustawienia konia” w szczegółach nagrania („Przelicz z obecnymi ustawieniami konia”, STA-05): obowiązujące z `rideSettings`
+    /// (Android `RideSettingsRepository.effective`); `nil` — nie dało się ich odczytać: nie ma oferty ani przeliczenia. Wartości wbudowane
+    /// nie mogą ich udawać — przeliczenie nadpisałoby w programie statystyki policzone z progami konia.
+    @ObservationIgnored var currentHorseParameters: @Sendable (_ horseId: String) async -> EffectiveRideParameters?
     /// Niezakończona jazda dla paska NAG-01 i ekranu nagrywania — migawka z JEDYNEGO sklepu sesji (`observeActiveRide`), uruchamia `RootView`.
     private(set) var activeRide: ActiveRide?
     let router = DeepLinkRouter()
@@ -179,6 +179,10 @@ final class AppEnvironment {
         self.horseDirectory = HorseDirectory(repository: horses)
         self.entries = EntryRepository(store: store, dates: dates, mode: currentMode)
         self.reminders = ReminderRepository(entries: entries)
+        let rideSettings = RideSettingsRepository(store: store, mode: currentMode)
+        self.rideSettings = rideSettings
+        self.rideParameters = { horseId in (try? await rideSettings.effective(horseId: horseId)) ?? RideParameters.resolve(RideDefaults.builtIn, nil) }
+        self.currentHorseParameters = { horseId in try? await rideSettings.effective(horseId: horseId) }
         let rideSessions = store.makeRideSessionStore()
         self.rideSessions = rideSessions
         let rideNotifier = LocalRideNotifier(texts: .app)

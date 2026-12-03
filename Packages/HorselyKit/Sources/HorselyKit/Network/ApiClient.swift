@@ -357,6 +357,18 @@ public final class ApiClient: Sendable {
         await execute(.get(path))
     }
 
+    // MARK: Ustawienia jazd
+
+    /// `GET settings/ride-defaults` (`RideDefaultsDto`; program bez zapisanych ustawień zwraca wartości wbudowane z `version` 0).
+    public func rideDefaults() async -> ApiResult {
+        await get(RecordPaths.rideDefaults)
+    }
+
+    /// `PUT settings/ride-defaults` z `If-Match: "<ifMatch>"` (`0` — pierwszy zapis); `body` — ustawienia bez `version`.
+    public func putRideDefaults(_ body: JSONValue, ifMatch: Int) async -> ApiResult {
+        await execute(.json(.put, RecordPaths.rideDefaults, body, ifMatch: ifMatch))
+    }
+
     /// `GET /system/info`.
     public func systemInfo() async -> Result<ProgramInfo, ApiFailure> {
         switch await get("system/info") {

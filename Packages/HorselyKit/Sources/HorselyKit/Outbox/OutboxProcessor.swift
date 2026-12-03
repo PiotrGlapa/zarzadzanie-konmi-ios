@@ -251,8 +251,8 @@ public actor OutboxProcessor {
             op.state == .pending && !op.waitsForProgramUpdate(program) && !skipped.contains(op.id) && (only?.contains(op.id) ?? true)
                 && (op.nextAttemptAt.map { $0 <= moment } ?? true)
                 && op.dependsOn.allSatisfy { byId[$0]?.state == .sent }
-                // Zmiany tego samego rekordu wychodzą po kolei.
-                && !all.contains { $0.sequence < op.sequence && $0.state.isUnsent && $0.sameRecord(as: op) }
+                // Zmiany tego samego zasobu programu (rekord; koń i jego parametry jazd) wychodzą po kolei.
+                && !all.contains { $0.sequence < op.sequence && $0.state.isUnsent && $0.sameResource(as: op) }
                 // Operacje zależne od rekordu w konflikcie czekają na rozstrzygnięcie.
                 && !all.contains { blocked in
                     blocked.state == .conflict && blocked.id != op.id && blocked.recordId.map { op.payload.containsString($0) } == true
@@ -437,18 +437,23 @@ public actor OutboxProcessor {
         return op.kind.isDelete ? await sendDelete(op, path: path) : await sendUpdate(op, path: path)
     }
 
-    private func sendUpdate(_ op: OutboxOperation, path: String) async -> Step {
+    private func sendUpdate(_ sending: OutboxOperation, path: String) async -> Step {
+        let op = await withFreshHorse(sending)
         guard let base = op.baseVersion else { return await fix(op, ApiProblem(title: "Brak wersji rekordu z programu — zmiana nie może być wysłana")) }
         let body = op.payload.removing("competitionId")
         switch await client.execute(.json(.put, path, body, ifMatch: base)) {
         case let .success(response):
-            try? await reconciler.updated(op, response: response.json)
+            // Ustawienia i parametry jazd ze skalą zapisu liczb (`2.50`) — jak w Androidzie.
+            let scaled = op.recordType == .rideDefaults || op.recordType == .horseRideProfile
+            try? await reconciler.updated(op, response: scaled ? response.scaledJSON : response.json)
             await markSent(op, resultId: op.recordId)
             return .next
         case let .failure(failure):
             switch failure {
             case let .conflict(problem):
-                return problem.conflictReason == .versionMismatch ? await found(op, await detector.editEdit(op, current: problem.current)) : await fix(op, problem.withKnownMessage())
+                guard problem.conflictReason == .versionMismatch else { return await fix(op, problem.withKnownMessage()) }
+                if op.kind == .putHorseRideProfile { return await rideProfileMismatch(op, current: problem.current) }
+                return await found(op, await detector.editEdit(op, current: problem.current))
             case .notFound:
                 return await found(op, await detector.editDelete(op))
             case let .validationFailed(p), let .payloadTooLarge(p), let .unsupportedMediaType(p), let .forbidden(p), let .unprocessable(p):
@@ -461,6 +466,60 @@ public actor OutboxProcessor {
                 return await handleFailure(op, failure, from: [.sending])
             }
         }
+    }
+
+    // MARK: Parametry jazd konia (3.0)
+
+    /// Zapis parametrów jazd niesie pełny `HorseInput` (decyzja A5), więc część „koń” składamy z wiersza konia w chwili wysyłki — z tym,
+    /// co wiersz ma teraz (zmiany konia z kolejki, odświeżenie z programu, rekord z `409`). Profil zostaje z operacji; zdjęcia i kwot ta
+    /// operacja nie rusza. Inne operacje — bez zmian.
+    private func withFreshHorse(_ op: OutboxOperation) async -> OutboxOperation {
+        guard op.kind == .putHorseRideProfile, let horseId = op.recordId, let row = try? await store.get(.horse, id: horseId), !row.isDeleted,
+              let horse = try? row.record(as: LocalHorse.self) else { return op }
+        let profile = op.payload["rideProfile"].flatMap { try? RideProfile(json: $0) } ?? RideProfile()
+        var next = op
+        next.payload = ApiRecordMapping.input(horse, includeFinance: false, includePhoto: false, rideProfile: profile)
+        return next
+    }
+
+    /// `409` (wersja) na zapisie parametrów jazd: `current` bywa koniem bez `rideProfile` — wtedy konia czytamy z programu. Gdy program
+    /// zmienił tylko inne pola konia, zapis ponawia się sam; inaczej konflikt „zmiana–zmiana”.
+    private func rideProfileMismatch(_ op: OutboxOperation, current: JSONValue?) async -> Step {
+        var theirs = current?["rideProfile"] == nil ? nil : current
+        if theirs == nil, case let .record(json) = await detector.fetch(op) { theirs = json }
+        theirs = theirs ?? current
+        if let horseId = op.recordId { try? await reconciler.horseRefreshed(horseId, current: theirs) }
+        if await retryProfileOnNewHorseVersion(op, current: theirs) { return .next }
+        return await found(op, await detector.editEdit(op, current: theirs))
+    }
+
+    /// Program zmienił tylko inne pola konia (jego profil jest ten sam, który koń miał przed moją zmianą — `rideProfileBaseKey`): zapis
+    /// wraca do kolejki z nową wersją konia bez pytania użytkownika. `false` — profil w programie też się zmienił (albo nie wiadomo, co
+    /// było przed moją zmianą) albo koń ma własne niewysłane zmiany (ciche ponowienie nadpisałoby zmianę z programu bez konfliktu).
+    private func retryProfileOnNewHorseVersion(_ op: OutboxOperation, current: JSONValue?) async -> Bool {
+        guard let horseId = op.recordId, let theirs = current, let version = theirs["version"]?.intValue, version != op.baseVersion,
+              let value = theirs["rideProfile"], case .object = value, let theirProfile = try? RideProfile(json: value) else { return false }
+        let moment = now()
+        let moved = try? await store.writeQuietly { access -> Bool in
+            guard let row = try access.get(.horse, id: horseId), !row.isDeleted, row.syncState == .synced else { return false }
+            let queue = try access.operations()
+            if queue.contains(where: { $0.id != op.id && $0.recordType == .horse && $0.recordId == horseId && $0.state.isUnsent }) { return false }
+            guard let text = try access.meta(OperationFactory.rideProfileBaseKey(horseId)),
+                  let base = try? RideProfile(json: JSONValue.parseKeepingScale(text)), theirProfile.sameValues(base) else { return false }
+            let updated = try access.updateOperation(op.id, expected: [.sending]) { current in
+                var next = current
+                next.state = .pending
+                next.baseVersion = version
+                next.problem = nil
+                next.attempts = 0
+                next.nextAttemptAt = nil
+                next.updatedAt = moment
+                return next
+            }
+            return updated != nil
+        }
+        if moved == true { log("kolejka: parametry jazd konia ponowione po zmianie innych pól konia w programie") }
+        return moved == true
     }
 
     private func sendDelete(_ op: OutboxOperation, path: String) async -> Step {

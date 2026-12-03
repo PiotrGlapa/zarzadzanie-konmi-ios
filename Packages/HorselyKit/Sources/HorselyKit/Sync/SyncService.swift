@@ -176,9 +176,11 @@ public final class SyncService: Sendable {
                 done += batch.count
                 onProgress(SyncProgress(records: done, bytes: total, totalBytes: total))
             }
+            // Eksport bez jazd (program 2.x, `/api/v1`) nie mówi nic o nagraniach, profilach i ustawieniach jazd — ich nieobecność nie usuwa.
+            let serverHasRides = known.trainingRecordings && document.header.carriesRides
             let tail = incremental
                 ? try await applier.applyRemovals(document.removals.map { RecordRef(type: $0.type, id: $0.id) })
-                : try await applier.finish()
+                : try await applier.finish(serverHasRides: serverHasRides)
             merge = merge + tail
             if !document.unknownRemovalTypes.isEmpty { log("odświeżanie: pominięto usunięcia nieznanych typów \(Set(document.unknownRemovalTypes).sorted())") }
             if !tail.removed.isEmpty { await onRemoved(tail.removed) }
@@ -194,6 +196,13 @@ public final class SyncService: Sendable {
                 if kind == .full {
                     try access.setMeta(SyncMetaKey.lastFullAt, RefreshPlan.formatInstant(moment))
                     try access.setMeta(SyncMetaKey.forceFull, nil)
+                }
+            }
+            if kind == .incremental, known.trainingRecordings {
+                // Zmiana samego profilu konia ani ustawień jazd nie wchodzi do zmian od punktu (decyzje A4, D7) — czytane osobno.
+                let refresh = RideSettingsRefresh(client: client, store: store, now: now, log: log)
+                if await !refresh.run() {
+                    try await store.writeQuietly { try $0.setMeta(SyncMetaKey.forceFull, "true") }
                 }
             }
             log("odświeżanie: \(kind.rawValue), rekordów \(document.records.count), usunięto \(merge.removed.count)")
@@ -267,13 +276,14 @@ struct ExportApplier: Sendable {
         }
     }
 
-    /// Ocena nieobecności po pełnym przeczytaniu eksportu.
-    func finish() async throws -> MergeResult {
+    /// Ocena nieobecności po pełnym przeczytaniu eksportu. `serverHasRides` — eksport niesie jazdy; bez tego nagrania, profile i ustawienia
+    /// jazd nie są oceniane (decyzja A6).
+    func finish(serverHasRides: Bool = false) async throws -> MergeResult {
         let present = await seen.all()
         return try await store.write { access in
             let live = try access.liveRecords()
             var result = MergeResult()
-            for type in RecordType.allCases {
+            for type in RecordType.allCases where serverHasRides || !RecordType.addedIn30.contains(type) {
                 for (id, meta) in try access.metas(type) where !present.contains(RecordRef(type: type, id: id)) {
                     try Self.absent(RecordRef(type: type, id: id), meta: meta, live: live, access: access, result: &result)
                 }
@@ -303,7 +313,7 @@ struct ExportApplier: Sendable {
     }
 
     private static func absent(_ ref: RecordRef, meta: RecordMeta, live: Set<RecordRef>, access: RecordAccess, result: inout MergeResult) throws {
-        switch SyncMerger.absent(local: meta, hasOperation: live.contains(ref)) {
+        switch SyncMerger.absent(local: meta, hasOperation: live.contains(ref), type: ref.type) {
         case .remove:
             try access.deleteHard(ref.type, id: ref.id)
             result.removed.append(ref)

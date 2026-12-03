@@ -78,7 +78,8 @@ struct RecordReconciler: Sendable {
         return current
     }
 
-    /// Po `PUT` albo akcji na terminie: rekord z odpowiedzi programu.
+    /// Po `PUT` albo akcji na terminie: rekord z odpowiedzi programu. Parametry jazd to część zasobu konia (`PUT horses/{id}`), więc
+    /// odpowiedź niesie też konia z jego nową wersją — dostaje ją wiersz konia (`settleHorse`).
     func updated(_ op: OutboxOperation, response: JSONValue?) async throws {
         guard let type = op.recordType, let id = op.recordId else { return }
         try await store.write { access in
@@ -90,6 +91,27 @@ struct RecordReconciler: Sendable {
                 try access.upsert([try Self.settled(row, server: server, id: id, version: version, final: others.isEmpty)])
             }
             try Self.rebase(access, others, id: id, version: version)
+            if type == .horseRideProfile { try Self.settleHorse(access, op, response: response, id: id, version: version) }
+        }
+    }
+
+    /// Wiersz konia po wysłanych parametrach jazd: odpowiedź programu daje jego aktualną wersję i treść; gdy w kolejce czekają dalsze
+    /// zmiany konia, wiersz zostaje `Pending` z lokalną treścią i nową wersją bazową.
+    private static func settleHorse(_ access: RecordAccess, _ op: OutboxOperation, response: JSONValue?, id: String, version: Int) throws {
+        guard let row = try access.get(.horse, id: id), !row.isDeleted else { return }
+        let server = response.flatMap { ApiRecordMapping.record(.horse, from: $0) }
+        let pending = try access.operations().contains { $0.id != op.id && $0.recordType == .horse && $0.recordId == id && $0.state.isUnsent }
+        try access.upsert([try settled(row, server: server, id: id, version: server?.version ?? version, final: !pending)])
+    }
+
+    /// `409` na zapisie parametrów jazd: koń z odpowiedzi programu zastępuje wiersz konia, o ile ten nie ma własnych niewysłanych zmian —
+    /// dzięki temu ponowiona wysyłka składa treść konia z tego, co ma program.
+    func horseRefreshed(_ horseId: String, current: JSONValue?) async throws {
+        guard let current else { return }
+        try await store.write { access in
+            guard let server = ApiRecordMapping.record(.horse, from: current),
+                  let row = try access.get(.horse, id: horseId), !row.isDeleted, row.syncState == .synced, row.version != server.version else { return }
+            try access.upsert([try StoredRecord.of(server, syncState: .synced, dateKey: row.dateKey ?? server.dateKey)])
         }
     }
 
@@ -111,6 +133,8 @@ struct RecordReconciler: Sendable {
             let record = try RecordCodec.decode(row.type, from: row.body.replacingOccurrences(of: from, with: to))
             rewritten.append(try StoredRecord.of(record, syncState: row.syncState, baseVersion: row.baseVersion, dateKey: row.dateKey, deletedAt: row.deletedAt, deletionBatchId: row.deletionBatchId))
         }
+        // Profil jazd ma `id` konia: pod nowym `id` powstaje nowy wiersz, więc stary trzeba usunąć.
+        for row in rows where row.type != type && row.id == from { try access.deleteHard(row.type, id: row.id) }
         if !rewritten.isEmpty { try access.upsert(rewritten) }
         for operation in try access.operations() where operation.id != sentId && operation.state.isUnsent {
             guard operation.payload.containsString(from) || operation.recordId == from else { continue }
@@ -127,8 +151,9 @@ struct RecordReconciler: Sendable {
         }
     }
 
+    /// Niewysłane operacje tego samego zasobu programu: rekordu albo — dla konia i jego parametrów jazd — obu (wspólna wersja).
     private static func unsent(_ access: RecordAccess, except op: OutboxOperation, type: RecordType, id: String) throws -> [OutboxOperation] {
-        try access.operations().filter { $0.id != op.id && $0.recordType == type && $0.recordId == id && $0.state.isUnsent }
+        try access.operations().filter { $0.id != op.id && $0.recordId == id && $0.recordType?.isSameResource(as: type) == true && $0.state.isUnsent }
     }
 
     /// Wiersz po wysyłce: z odpowiedzi programu (`Synced`), z lokalną treścią i wersją programu (`Synced`, gdy odpowiedzi nie ma)
@@ -237,8 +262,9 @@ struct ConflictDetector: Sendable {
         else { return .gone }
         switch await client.get(path) {
         case let .success(response):
-            // Nagranie ze skalą zapisu liczb (`24.60`) — trafia do magazynu i porównań jak w Androidzie.
-            let parsed = type == .trainingRecording ? response.scaledJSON : response.json
+            // Nagranie, parametry i ustawienia jazd ze skalą zapisu liczb (`24.60`) — trafiają do magazynu i porównań jak w Androidzie.
+            let scaled = type == .trainingRecording || type == .horseRideProfile || type == .rideDefaults
+            let parsed = scaled ? response.scaledJSON : response.json
             guard let json = parsed, json.objectValue != nil else { return .failed(.badResponse) }
             return .record(json.recordWithoutTrack(op))
         case .failure(.notFound):
@@ -272,8 +298,20 @@ struct ConflictDetector: Sendable {
             guard let mine = await recordingRow(op) else { return false }
             return RecordingCompare.matches(mine: mine, theirs: theirs)
         }
+        if op.recordType == .horseRideProfile {
+            // Zapis parametrów jazd zmienia tylko profil: porównanie dokładne (brak pola = „dziedziczy” po obu stronach), nie podzbiór —
+            // profil wyczyszczony w telefonie, a ustawiony w programie, to różnica.
+            guard let mine = Self.rideProfile(of: op.payload) else { return false }
+            return mine.sameValues(Self.rideProfile(of: theirs) ?? RideProfile())
+        }
         // Pola pomocnicze operacji (zawody startu) nie należą do treści rekordu.
         return op.payload.removing("competitionId").isSubset(of: theirs)
+    }
+
+    /// `rideProfile` z treści konia (`HorseInput` albo odpowiedź programu); `nil` bez obiektu.
+    private static func rideProfile(of horse: JSONValue) -> RideProfile? {
+        guard let value = horse["rideProfile"], case .object = value else { return nil }
+        return try? RideProfile(json: value)
     }
 
     private func recordingRow(_ op: OutboxOperation) async -> LocalTrainingRecording? {

@@ -303,8 +303,46 @@ final class RideDetailModelTests: XCTestCase {
         XCTAssertFalse(different.busy)
     }
 
-    /// Dopóki ustawienia konia są nieznane (do Taska 26), przeliczenia nie ma: ani oferty, ani zapisu — wartości wbudowane nie udają
-    /// ustawień konia i nie nadpisują statystyk (STA-05; Android `currentParams == null`).
+    /// Profil konia zapisany w aplikacji (Task 26): to jego progi biorą start i zapis jazdy, z nich powstaje oferta w szczegółach i nimi
+    /// liczy się przeliczenie (STA-05); ekran zakończenia jazdy dostaje zapisane ustawienia domyślne.
+    func testTheHorseProfileDrivesTheOfferTheRecalculationAndTheRideStart() async throws {
+        let (env, seeded) = try await recorded()
+        let inherited = await env.currentHorseParameters(seeded.horseId)
+        XCTAssertEqual(inherited?.thresholds, RideDetailFixtures.params.thresholds, "bez profilu — ustawienia domyślne")
+
+        try await env.rideSettings.saveProfile(horseId: seeded.horseId, profile: RideProfile(gaitWalkMaxKmh: 9))
+        var defaults = RideDefaults.builtIn
+        defaults.heavyRidePoints = 77
+        try await env.rideSettings.saveDefaults(defaults)
+
+        let atStart = await env.rideParameters(seeded.horseId)
+        XCTAssertEqual(atStart.thresholds, RideDetailFixtures.changedParams.thresholds)
+        XCTAssertEqual(atStart.heavyRidePoints, 77)
+        XCTAssertEqual(atStart.ownFields, ["gaitWalkMaxKmh"])
+        let atFinish = await AppRideFinishPorts(environment: env).rideDefaults(types: [])
+        XCTAssertEqual(atFinish.heavyRidePoints, 77)
+
+        let model = RideDetailModel(
+            trainingId: seeded.trainingId, horseId: seeded.horseId, recordings: env.recordings, parameters: env.currentHorseParameters,
+            exporter: GpxExporter()
+        )
+        await model.reload()
+        await model.waitForTrack()
+        XCTAssertTrue(model.recalculateOffered)
+
+        await model.recalculate()
+        await model.waitForTrack()
+
+        XCTAssertEqual(model.result?.outcome, .saved)
+        let after = try await stored(env, seeded.trainingId)
+        XCTAssertEqual(after?.gaitThresholdsUsed, RideDetailFixtures.changedParams.thresholds)
+        XCTAssertGreaterThan(after?.walkSeconds ?? 0, 0)
+        XCTAssertEqual(after?.trotSeconds, 0)
+        XCTAssertFalse(model.recalculateOffered, "po przeliczeniu progi są zgodne z profilem")
+    }
+
+    /// Gdy ustawień konia nie da się odczytać, przeliczenia nie ma: ani oferty, ani zapisu — wartości wbudowane nie udają ustawień konia
+    /// i nie nadpisują statystyk (STA-05; Android `currentParams == null`).
     func testUnknownHorseSettingsOfferNothingAndRecalculationSavesNothing() async throws {
         let env = makeEnvironment(mode: .standalone, variant: .light)
         let seeded = try await RideDetailFixtures.seedTraining(env)
@@ -314,10 +352,8 @@ final class RideDetailModelTests: XCTestCase {
         recording.gaitThresholdsUsed = RideDetailFixtures.changedParams.thresholds
         try await env.recordings.create(trainingId: seeded.trainingId, recording: recording, track: ride.track)
         let before = try await stored(env, seeded.trainingId)
-        let wired = await env.currentHorseParameters(seeded.horseId)
-        XCTAssertNil(wired, "aplikacja nie zna jeszcze ustawień konia")
 
-        let model = await detail(env, seeded, params: wired)
+        let model = await detail(env, seeded, params: nil)
 
         XCTAssertNotNil(model.track.track)
         XCTAssertFalse(model.recalculateOffered)

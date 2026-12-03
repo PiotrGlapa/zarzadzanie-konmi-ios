@@ -15,7 +15,7 @@ protocol RideFinishPorts: Sendable {
     func finish(sessionId: String) async throws -> FinishedRide
     /// Pozycje słownika „Rodzaj treningu” (rodzaj dla nagranych jazd jest wybierany z aktywnych).
     func trainingTypes() async -> [LocalDictionaryItem]
-    /// Ustawienia domyślne jazd. Do Task 26 wbudowane z „Teren” wybranym po nazwie (`RideFinishModel.effectiveRideDefaults`).
+    /// Obowiązujące ustawienia domyślne jazd (rodzaj treningu dla nagranej jazdy).
     func rideDefaults(types: [LocalDictionaryItem]) async -> RideDefaults
     /// Zapis treningu z jazdą.
     func save(_ input: TrainingInput, ride: FinishedRide) async throws -> EntrySaved
@@ -201,7 +201,7 @@ struct AppRideFinishPorts: RideFinishPorts {
     }
 
     func rideDefaults(types: [LocalDictionaryItem]) async -> RideDefaults {
-        RideFinishModel.effectiveRideDefaults(types)
+        (try? await environment.rideSettings.currentDefaults()) ?? RideFinishModel.effectiveRideDefaults(types)
     }
 
     func save(_ input: TrainingInput, ride: FinishedRide) async throws -> EntrySaved {

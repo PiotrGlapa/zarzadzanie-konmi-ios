@@ -1979,8 +1979,8 @@ Reguły i teksty jak w Androidzie 3.0.2; różnice:
   zawsze, w trybie online tylko dopóki operacje czekają w kolejce bez żadnej próby wysłania. Po usunięciu online (wysłanym) i po usunięciu
   niewysłanego jeszcze nagrania, którego nie da się odtworzyć, przycisku nie ma. Gdy usunięcie zdąży wyjść do programu przed
   dotknięciem „Cofnij”, pojawia się komunikat, że czynność nie jest już możliwa. Android nie ma tu „Cofnij”.
-- **„Przelicz z obecnymi ustawieniami konia”** (STA-05) tylko wtedy, gdy ustawienia konia są znane; wartości wbudowane ich nie
-  zastępują (do wprowadzenia ustawień jazd i profilu konia przeliczenia nie ma).
+- **„Przelicz z obecnymi ustawieniami konia”** (STA-05) liczy z obowiązujących ustawień konia (profil i ustawienia domyślne
+  z telefonu); gdy nie da się ich odczytać, nie ma oferty ani przeliczenia — jak w Androidzie.
 - **Trasa, której brakowało**, jest wczytywana ponownie, gdy pojawi się w telefonie, choć samo nagranie się nie zmieniło.
 - **Przycinanie**: po zmianie jazdy (czasy albo punkty) suwaki ekranu przycinania wracają do zera; sama nowa wersja nagrania (np.
   pogoda zapisana w tle) ich nie zeruje i nie chowa trasy na czas ponownego odczytu.
@@ -2015,6 +2015,18 @@ Androidzie 3.0.2; współrzędne daje pierwszy punkt trasy. Różnice:
   „czeka”.
 - **Ustawienie „Pobieraj pogodę do jazd”** (domyślnie włączone) należy do telefonu i nie wraca do wartości domyślnej po
   rozłączeniu z programem. Wyłączone — czekające jazdy dostają `Disabled` bez żadnego żądania do Open‑Meteo.
+
+### 9.12 Ustawienia jazd i profil konia — dane i synchronizacja
+
+Reguły, operacje kolejki (`PutRideDefaults`, `PutHorseRideProfile`), konflikty, ciche ponowienie po zmianie innych pól konia
+i odświeżenie po zmianie stempla danych jak w Androidzie 3.0.2; różnice:
+
+- **Odświeżenie ustawień i profili** następuje po każdym pobraniu zmian z programu z `trainingRecordings` (po pełnym — nie, pełny
+  eksport 1.6 niesie je sam).
+- **Pełny eksport bez jazd** (program 2.x albo schemat 1.5) nie usuwa z telefonu nagrań, profili ani ustawień jazd, także tych
+  wcześniej pobranych z programu 3.0.
+- **Program bez wersji rekordów** (tryb zgodności 1.x): zapis ustawień jazd i profilu w trybie online jest odrzucany z tym samym
+  komunikatem co edycja wpisu w Androidzie.
 
 ---
 
