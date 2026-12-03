@@ -316,3 +316,134 @@ private func changedDefaults(_ change: (inout RideDefaults) -> Void) -> RideDefa
     #expect(WeatherStatus.disabled.rawValue == "Disabled")
     #expect(WeatherStatus.failed.rawValue == "Failed")
 }
+
+// MARK: - RideFieldInput (pola i etykiety ekranów ustawień jazd i zakładki „Jazdy”, Task 27)
+
+private func texts(_ values: [RideField: String], base: [RideField: String] = RideFieldInput.textsOf(RideDefaults.builtIn)) -> [RideField: String] {
+    base.merging(values) { _, new in new }
+}
+
+@Test func rideFieldsFollowTheScreenOrderAndTheContractKeys() {
+    #expect(RideField.allCases == RideField.thresholds + RideField.load)
+    #expect(RideField.allCases.map(\.rawValue) == [
+        "gaitStopMaxKmh", "gaitWalkMaxKmh", "gaitTrotMaxKmh", "loadWeightWalk", "loadWeightTrot", "loadWeightCanter", "loadClimbPer10m",
+        "loadWarnPercent", "heavyRidePoints"
+    ])
+    #expect(RideField.of(key: "rideProfile.gaitWalkMaxKmh") == .walkMax)
+    #expect(RideField.of(key: "loadWarnPercent") == .warn)
+    #expect(RideField.of(key: "recordedRideTrainingTypeId") == nil)
+    #expect(RideField.allCases.filter(\.isWhole) == [.warn, .heavy])
+    #expect(RideField.thresholds.allSatisfy { $0.descriptionKey == nil })
+    #expect(RideField.load.allSatisfy { $0.descriptionKey != nil })
+    #expect(RideField.trotMax.kind.valueKey == "ride_value_kmh")
+    #expect(RideField.weightTrot.kind.valueKey == nil && RideField.weightTrot.kind.unitKey == nil)
+}
+
+@Test func inheritedFieldShowsTheDefaultValueAndAnOwnFieldItsOwn() {
+    // [WYM] 10.5: koń z własnym stępem 8 — kłus pokazuje wartość domyślną 15 (z dopiskiem „domyślne” na ekranie).
+    let rows = RideFieldInput.values(RideProfile(gaitWalkMaxKmh: bd("8.0")), .builtIn)
+
+    #expect(rows.map(\.field) == RideField.allCases)
+    #expect(rows.first { $0.field == .walkMax } == RideFieldValue(field: .walkMax, text: "8", isOwn: true))
+    #expect(rows.first { $0.field == .trotMax } == RideFieldValue(field: .trotMax, text: "15", isOwn: false))
+    #expect(rows.filter(\.isOwn).map(\.field) == [.walkMax])
+    #expect(RideFieldInput.values(nil, .builtIn).map(\.text) == ["1,5", "7", "15", "1", "2", "3", "1", "30", "60"])
+}
+
+@Test func textsOfAProfileAreEmptyForInheritedFields() {
+    let own = RideFieldInput.textsOf(RideProfile(loadWeightTrot: bd("2.50"), heavyRidePoints: 80))
+
+    #expect(own[.weightTrot] == "2,5")
+    #expect(own[.heavy] == "80")
+    #expect(own.values.filter { !$0.isEmpty }.count == 2)
+    #expect(RideFieldInput.textsOf(RideProfile?.none).values.allSatisfy(\.isEmpty))
+}
+
+@Test func profileFromReadsACommaOrADotAndAnEmptyFieldInherits() {
+    let blank = RideFieldInput.textsOf(RideProfile?.none)
+
+    let read = RideFieldInput.profileFrom(texts([.walkMax: " 8, ", .weightWalk: ",5", .weightTrot: "2.5", .heavy: "80"], base: blank), .builtIn)
+
+    #expect(read.errors.isEmpty)
+    #expect(read.profile == RideProfile(gaitWalkMaxKmh: bd("8"), loadWeightWalk: bd("0.5"), loadWeightTrot: bd("2.5"), heavyRidePoints: 80))
+    #expect(RideFieldInput.profileFrom(blank, .builtIn).profile?.isEmpty == true)
+}
+
+@Test func validationMessagesGoUnderTheirFields() {
+    let blank = RideFieldInput.textsOf(RideProfile?.none)
+
+    let read = RideFieldInput.profileFrom(texts([.walkMax: "1", .weightTrot: "abc", .warn: "30,5", .heavy: "-"], base: blank), .builtIn)
+
+    #expect(read.profile == nil)
+    #expect(read.errors == [
+        .walkMax: .message("Próg stępa musi być większy niż próg postoju."),
+        .weightTrot: .resource("ride_error_number"),
+        .warn: .resource("ride_error_integer"),
+        .heavy: .resource("ride_error_integer")
+    ])
+}
+
+@Test func onlyAsciiNumbersAreAccepted() {
+    let blank = RideFieldInput.textsOf(RideProfile?.none)
+    for bad in ["1,2,3", ".", ",", "1 5", "１２", "1e3", "+5", "--1"] {
+        #expect(RideFieldInput.profileFrom(texts([.weightTrot: bad], base: blank), .builtIn).errors[.weightTrot] == .resource("ride_error_number"), "\(bad)")
+    }
+    // Za duża liczba całkowita zostaje błędem zakresu, nie zapisu.
+    let huge = RideFieldInput.profileFrom(texts([.heavy: "9999999999"], base: blank), .builtIn)
+    #expect(huge.errors == [.heavy: .message("Wpisz wartość od 1 do 10 000.")])
+    #expect(RideFieldInput.limited("123456789012") == "1234567890")
+}
+
+@Test func defaultsRequireEveryValue() {
+    let read = RideFieldInput.defaultsFrom(texts([.heavy: "", .stopMax: "  "]), base: .builtIn)
+
+    #expect(read.defaults == nil)
+    #expect(read.errors == [.heavy: .resource("ride_error_required"), .stopMax: .resource("ride_error_required")])
+}
+
+@Test func defaultsKeepTheTrainingTypeAndTheVersionOfTheBase() {
+    var base = RideDefaults.builtIn
+    base.recordedRideTrainingTypeId = "teren"
+    base.version = 4
+
+    let read = RideFieldInput.defaultsFrom(texts([.weightTrot: "2,5", .warn: "20"]), base: base)
+
+    #expect(read.errors.isEmpty)
+    #expect(read.defaults == changedDefaults { $0.loadWeightTrot = bd("2.5"); $0.loadWarnPercent = 20; $0.recordedRideTrainingTypeId = "teren"; $0.version = 4 })
+}
+
+@Test func defaultsShowTheErrorsOfDifferentFieldsTogether() {
+    let read = RideFieldInput.defaultsFrom(texts([.walkMax: "x", .trotMax: "5", .warn: "300"]), base: .builtIn)
+
+    // Stęp z błędem zapisu liczy się z `base` (7), więc kłus 5 łamie kolejność progów.
+    #expect(read.errors == [
+        .walkMax: .resource("ride_error_number"),
+        .trotMax: .message("Próg kłusa musi być większy niż próg stępa."),
+        .warn: .message("Wpisz wartość od 5 do 200.")
+    ])
+}
+
+@Test func ruleProblemsBecomeFieldErrors() {
+    let errors = RideFieldInput.fieldErrors(["rideProfile.heavyRidePoints": ["A.", "B."], "horse": ["C."]])
+
+    #expect(errors == [.heavy: .message("A. B.")])
+}
+
+@Test func exampleRecomputesOnInput() {
+    var input = RideFieldInput.textsOf(RideDefaults.builtIn)
+    #expect(RideFieldInput.exampleText(input, fallback: nil) == "Jazda 40 min stępa, 20 min kłusa, 5 min galopu, 50 m podjazdu = 40 + 40 + 15 + 5 = 100 pkt")
+
+    input[.weightTrot] = "2,5"
+    #expect(RideFieldInput.exampleText(input, fallback: nil) == "Jazda 40 min stępa, 20 min kłusa, 5 min galopu, 50 m podjazdu = 40 + 50 + 15 + 5 = 110 pkt")
+
+    input[.weightCanter] = ""
+    #expect(RideFieldInput.exampleText(input, fallback: nil) == nil)
+
+    // Profil konia: puste pole bierze wagę domyślną, źle zapisane wyłącza przykład.
+    var own = RideFieldInput.textsOf(RideProfile(loadWeightCanter: bd("4")))
+    #expect(RideFieldInput.exampleText(own, fallback: RideDefaults.builtIn.load) == "Jazda 40 min stępa, 20 min kłusa, 5 min galopu, 50 m podjazdu = 40 + 40 + 20 + 5 = 105 pkt")
+    own[.weightTrot] = "2,5"
+    #expect(RideFieldInput.exampleText(own, fallback: RideDefaults.builtIn.load) == "Jazda 40 min stępa, 20 min kłusa, 5 min galopu, 50 m podjazdu = 40 + 50 + 20 + 5 = 115 pkt")
+    own[.climb] = "?"
+    #expect(RideFieldInput.exampleText(own, fallback: RideDefaults.builtIn.load) == nil)
+}
