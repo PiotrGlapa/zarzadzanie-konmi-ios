@@ -17,6 +17,7 @@ public enum ReportTexts {
     public static let trainingSummaryTitle = "Podsumowanie treningów"
     public static let riderTrainingsTitle = "Treningi jeźdźca"
     public static let riderCompetitionsTitle = "Zawody jeźdźca"
+    public static let rideAnalysisTitle = "Analiza jazd"
     public static let allRiders = "Wszyscy jeźdźcy"
 
     public static let balanceStatus = "Status"
