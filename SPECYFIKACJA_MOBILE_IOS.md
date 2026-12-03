@@ -2028,6 +2028,21 @@ i odświeżenie po zmianie stempla danych jak w Androidzie 3.0.2; różnice:
 - **Program bez wersji rekordów** (tryb zgodności 1.x): zapis ustawień jazd i profilu w trybie online jest odrzucany z tym samym
   komunikatem co edycja wpisu w Androidzie.
 
+### 9.13 Ekran „Jazdy: chody i obciążenie” i zakładka „Jazdy” konia
+
+Układ, teksty, kolejność pól, walidacja, przykład na żywo, „Ustaw własne” / „Przywróć domyślne” i komunikaty zapisu jak w
+Androidzie 3.0.2; różnice:
+
+- **Ekran ustawień jazd** zapisuje przyciskiem w dolnym pasku i „Zapisz” na górnym pasku (jak inne formularze iOS). Z
+  niezapisanymi zmianami znikają systemowy przycisk i gest „wstecz” — zastępuje je przycisk, który pyta o porzucenie zmian. Pasek
+  nie ma ikony stanu połączenia (jak pozostałe ekrany ustawień iOS).
+- **„Pobieraj pogodę do jazd”** działa od razu: włączenie i wyłączenie uruchamia w aplikacji obsługę zaległej pogody (po
+  włączeniu pobranie, po wyłączeniu żadne żądanie nie wychodzi, a zaległe jazdy dostają „pogoda wyłączona”). Android po
+  włączeniu planuje w tym celu zadanie w tle (WorkManager).
+- **Porównanie na ekranie „Konflikty”** w postaci czytelnej jak w Androidzie (nazwy konia i rodzaju treningu, obiekty bez zapisu
+  JSON, pola techniczne pominięte) dotyczy rekordów jazd: ustawień, parametrów konia i nagrania; pozostałe rekordy iOS pokazuje
+  jak dotąd.
+
 ---
 
 ## 9. Wymagania platformy iOS

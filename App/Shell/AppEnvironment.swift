@@ -75,8 +75,8 @@ final class AppEnvironment {
     @ObservationIgnored let rideMedia: RideMediaFiles
     /// Przygotowanie filmów po zapisie jazdy — pośrednik, bo repozytorium treningów powstaje w `init` przed pełną inicjalizacją `self`.
     @ObservationIgnored private let rideVideoHook: LateAction
-    /// Pogoda jazd z Open-Meteo (Task 25): jeden pobierający dla zapisu jazdy, startu, powrotu sieci i zadania w tle. Task 27
-    /// (ustawienia jazd) po zmianie `settings.rideWeatherEnabled` woła `weather.request()`.
+    /// Pogoda jazd z Open-Meteo (Task 25): jeden pobierający dla zapisu jazdy, startu, powrotu sieci, zadania w tle i przełącznika
+    /// „Pobieraj pogodę do jazd” (`setRideWeatherEnabled`).
     @ObservationIgnored let weather: WeatherFetcher
     @ObservationIgnored private let weatherRetryHook: LateAction
     @ObservationIgnored private let weatherNetwork = NetworkReturnTrigger()
@@ -352,6 +352,14 @@ final class AppEnvironment {
     /// Powrót na pierwszy plan: ponowne zlecenie pogody (przed `startWeather` nic nie robi — start zleci je sam).
     func requestWeather() {
         guard weatherStarted else { return }
+        let weather = self.weather
+        Task { await weather.request() }
+    }
+
+    /// „Pobieraj pogodę do jazd” (POG-03): zapis od razu, potem przebieg po jazdach czekających — z włączonym pobiera, z wyłączonym
+    /// oznacza je `Disabled` bez połączenia (`onRideWeatherSettingChanged` Androida). Nie zależy od życia ekranu.
+    func setRideWeatherEnabled(_ enabled: Bool) {
+        settings.rideWeatherEnabled = enabled
         let weather = self.weather
         Task { await weather.request() }
     }

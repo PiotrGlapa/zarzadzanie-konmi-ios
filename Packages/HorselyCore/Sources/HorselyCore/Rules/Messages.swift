@@ -28,6 +28,9 @@ public enum Messages {
     public static let resolveConflictFirst = "Najpierw rozstrzygnij konflikt tego rekordu (Więcej → Konflikty)."
     public static let recordNotSentYet = "Ten rekord pojawi się po wysłaniu zmian do programu — wtedy będzie można go zmienić."
     public static let programWithoutVersions = "Ten program nie obsługuje jeszcze synchronizacji zmian — edycja i usuwanie wymagają aktualizacji programu."
+    // Szczegóły odrzucenia reguł pokazywane po ogólnym komunikacie (`WriteResults.kt` Androida).
+    public static let invalidData = "Dane są niepoprawne"
+    public static let recordNotFound = "Nie znaleziono rekordu"
 
     // 3.0 (nagrania jazd) — teksty serwera 3.0 (`Messages.kt` i `WriteService.checkRecording` Androida 3.0.2). `trainingHasRecording` = `error_training_has_recording`
     // z `strings.xml` (test zgodności w `RecordingQueueTests`).

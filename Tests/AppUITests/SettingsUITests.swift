@@ -30,7 +30,10 @@ final class SettingsUITests: XCTestCase {
             .map(\.0)
     }
 
-    private let all = ["settings-connection", "settings-work-mode", "settings-notifications", "settings-app-lock", "settings-data", "settings-appearance"]
+    private let all = [
+        "settings-connection", "settings-work-mode", "settings-notifications", "settings-app-lock", "settings-data", "settings-rides",
+        "settings-appearance"
+    ]
 
     @MainActor
     func testTheOnlineSettingsStartWithTheConnection() {
