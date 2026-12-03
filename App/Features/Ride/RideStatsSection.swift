@@ -459,6 +459,24 @@ struct RideProfileChart: View {
     }
 }
 
+// MARK: - Wiersz listy treningów
+
+/// Ikona trasy i dystans w wierszu treningu z nagraniem (STA-06), np. „12,4 km”.
+struct TrainingRouteLabel: View {
+    let meters: Int
+
+    var body: some View {
+        HStack(spacing: 4) {
+            HIcon(name: "route", size: 18)
+            Text(RideText.distance(meters)).font(.footnote)
+        }
+        .foregroundStyle(HorselyColor.onSurfaceVariant)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(tr("ride_list_icon_description")), \(RideText.distance(meters))")
+        .accessibilityIdentifier("training-route")
+    }
+}
+
 // MARK: - Sekcja w szczegółach treningu
 
 /// Sekcja nagrania w szczegółach treningu razem z potwierdzeniem usunięcia, ekranem przycinania i komunikatami. Kontener zostaje także po

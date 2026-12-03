@@ -77,6 +77,7 @@ struct EntryFormView: View {
                 }
             }
             .task { await model.load(using: environment) }
+            .task(id: environment.dataRevision) { await model.refreshRecordingLock(using: environment) }
         }
         .tint(HorselyColor.primary)
         .interactiveDismissDisabled(model.isDirty || ride != nil)
@@ -222,6 +223,12 @@ struct EntryFormView: View {
         case .date:
             DateField(label(.date), date: $model.draft.date, maximum: model.kind == .training ? today : nil, defaultSelection: today)
                 .onChange(of: model.draft.date) { _, _ in model.applyFarrierSuggestion(horses: horses) }
+                .disabled(model.horseAndDateLocked)
+            if model.recordingLocked {
+                Text("entry_recording_locked_hint").font(.footnote).foregroundStyle(HorselyColor.onSurfaceVariant)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("entry-recording-locked")
+            }
         case .dateTime:
             DateField(label(.dateTime), date: $model.draft.date, defaultSelection: today)
             DatePicker(selection: timeBinding, displayedComponents: .hourAndMinute) { Text("field_visit_time") }
@@ -356,6 +363,7 @@ struct EntryFormView: View {
         } else {
             HorsePicker(title: label(.horse), horses: horses, selection: $model.draft.horseId, identifier: "entry-horse")
                 .onChange(of: model.draft.horseId) { _, _ in Task { await model.horseChanged(using: environment) } }
+                .disabled(model.horseAndDateLocked)
         }
     }
 

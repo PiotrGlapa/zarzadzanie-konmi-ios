@@ -10,6 +10,8 @@ struct TrainingsTab: View {
     @State private var filter = TrainingFilter()
     @State private var list: TrainingList?
     @State private var names = DictionaryNames()
+    /// Nagrania treningów z listy (klucz — `id` treningu): ikona trasy i dystans w wierszu.
+    @State private var routes: [String: RecordingSummary] = [:]
     @State private var showingFilters = false
 
     private var today: LocalDate { environment.dates.today() }
@@ -50,7 +52,9 @@ struct TrainingsTab: View {
         }
         .task(id: LoadKey(filter: filter, revision: environment.dataRevision)) {
             await names.load(using: environment)
-            list = try? await environment.trainings.trainings(horseId: horseId, filter: filter)
+            let loaded = try? await environment.trainings.trainings(horseId: horseId, filter: filter)
+            routes = (try? await environment.recordings.summaries(loaded?.trainings.map(\.id) ?? [])) ?? [:]
+            list = loaded
         }
         .sheet(isPresented: $showingFilters) { filters }
     }
@@ -72,6 +76,7 @@ struct TrainingsTab: View {
                     Text(names.name(training.trainingTypeId) ?? Formats.dash).font(.body.weight(.semibold)).foregroundStyle(HorselyColor.onBackground)
                     if !parts.isEmpty { Text(parts.joined(separator: " · ")).font(.footnote).foregroundStyle(HorselyColor.onSurfaceVariant) }
                     if training.rating != nil { StarRatingDisplay(rating: training.rating).font(.footnote) }
+                    if let route = routes[training.id] { TrainingRouteLabel(meters: route.distanceMeters) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .trailing, spacing: 2) {

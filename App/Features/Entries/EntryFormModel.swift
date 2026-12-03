@@ -36,6 +36,11 @@ final class EntryFormModel {
     @ObservationIgnored private var nextVisitEdited = false
     @ObservationIgnored private var baseline: EntryDraft
 
+    /// Edytowany trening ma nagranie jazdy (NAG-25).
+    private(set) var recordingLocked = false
+    /// Konia i daty nie da się zmienić: formularz z jazdy albo trening z nagraniem (nagranie ma je w swoich kolumnach).
+    var horseAndDateLocked: Bool { ride != nil || recordingLocked }
+
     var isEditing: Bool { editing != nil }
     var isDirty: Bool { draft != baseline }
 
@@ -114,6 +119,7 @@ final class EntryFormModel {
         dictionaries = (try? await environment.entries.allDictionaryItems()) ?? []
         contacts = (try? await environment.entries.allContacts()) ?? []
         if kind == .start { competitions = (try? await environment.entries.competitions()) ?? [] }
+        await refreshRecordingLock(using: environment)
         isLoaded = true
         if kind == .start, !isEditing, competitions.isEmpty {
             draft.newCompetition = true
@@ -123,6 +129,15 @@ final class EntryFormModel {
             await applyTrainingDefaults(using: environment)
             applyFarrierSuggestion(horses: environment.horseDirectory.horses)
         }
+    }
+
+    /// Blokada idzie za nagraniem (po jego usunięciu konia i datę znów można zmienić). Błąd odczytu zostawia stan; zapisu i tak pilnują
+    /// reguły.
+    func refreshRecordingLock(using environment: AppEnvironment) async {
+        guard kind == .training, let training = editing as? LocalTraining else { return }
+        do {
+            recordingLocked = try await environment.recordings.byTraining(training.id) != nil
+        } catch {}
     }
 
     func items(_ type: DictionaryType) -> [LocalDictionaryItem] {

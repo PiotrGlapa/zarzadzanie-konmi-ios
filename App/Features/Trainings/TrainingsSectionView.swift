@@ -9,6 +9,8 @@ struct TrainingsSectionView: View {
     @Environment(AppEnvironment.self) private var environment
     @State private var list: SectionList<LocalTraining>?
     @State private var names = SectionNames()
+    /// Nagrania treningów z listy (klucz — `id` treningu): ikona trasy i dystans w wierszu.
+    @State private var routes: [String: RecordingSummary] = [:]
     @State private var showingFilters = false
 
     var body: some View {
@@ -59,7 +61,9 @@ struct TrainingsSectionView: View {
             }
             .task(id: LoadKey(query: filters.trainings, revision: environment.dataRevision)) {
                 await names.load(using: environment)
-                list = try? await environment.entries.trainings(filters.trainings)
+                let loaded = try? await environment.entries.trainings(filters.trainings)
+                routes = (try? await environment.recordings.summaries(loaded?.items.map(\.id) ?? [])) ?? [:]
+                list = loaded
             }
             .sheet(isPresented: $showingFilters) {
                 NavigationStack {
@@ -104,6 +108,7 @@ struct TrainingsSectionView: View {
                     Text(names.dictionaryName(training.trainingTypeId) ?? Formats.dash).font(.body.weight(.semibold)).foregroundStyle(HorselyColor.onBackground)
                     if !parts.isEmpty { Text(parts.joined(separator: " · ")).font(.footnote).foregroundStyle(HorselyColor.onSurfaceVariant) }
                     if training.rating != nil { StarRatingDisplay(rating: training.rating).font(.footnote) }
+                    if let route = routes[training.id] { TrainingRouteLabel(meters: route.distanceMeters) }
                     RecordMarkerLabel(type: .training, id: training.id)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
