@@ -1,0 +1,586 @@
+import HorselyCore
+import HorselyKit
+import SnapshotTesting
+import SwiftUI
+import UIKit
+import XCTest
+@testable import Horsely
+
+// Sekcja „Statystyki jazdy” w szczegółach treningu, blokada konia i daty (NAG-25) i trasa na liście (Task 22 = Android 3.0.2
+// `RideStatsSectionTest.kt` i `TrainingWithRecordingFormTest.kt`). Dotknięć przycisków SwiftUI testy jednostkowe nie wykonują —
+// sprawdzają stan przycisków i działania modelu. Udziały chodów, szeregi wykresu i odcinki śladu: `RideDetailTests` w HorselyCore.
+
+/// Dane testów szczegółów nagrania.
+@MainActor
+enum RideDetailFixtures {
+    static let params: EffectiveRideParameters = RideParameters.resolve(RideDefaults.builtIn, nil)
+    /// Inne progi konia: stęp do 9 km/h (jazda 7,9 km/h przestaje być kłusem).
+    static var changedParams: EffectiveRideParameters {
+        var changed = params
+        changed.thresholds = GaitThresholds(stopMaxKmh: decimal("1.5"), walkMaxKmh: 9, trotMaxKmh: 15)
+        return changed
+    }
+
+    static func decimal(_ text: String) -> Decimal { DecimalText.parse(text)! }
+
+    /// Jazda `seconds` s jednostajnie na północ (domyślne 2,2 m/s, ok. 7,9 km/h), punkt co sekundę, jak `FinishedRideFixtures` Androida.
+    static func ride(horseId: String = "h1", seconds: Int, altitude: (Int) -> Double? = { _ in 100 }) -> FinishedRide {
+        let start = Int64(FinishRideFixtures.startedAt.timeIntervalSince1970 * 1000)
+        let points = (0 ... seconds).map { second in
+            TrackPoint(
+                tMillis: start + Int64(second) * 1000, lat: 52 + 2.2 * Double(second) / 111_320, lon: 21, altM: altitude(second), speedMs: 2.2,
+                hAccM: 5, cadence: nil, intensity: nil
+            )
+        }
+        let track = Track(startedAtMillis: start, points: points, pauses: [])
+        let ended = start + Int64(seconds) * 1000
+        let stats = RideStatsCalculator.compute(track: track, endedAtMillis: ended, params: params)
+        return FinishedRide(
+            sessionId: "s1", horse: HorseRef(id: horseId, name: "Grom", passportNumber: nil), track: track, stats: stats,
+            startedAt: FinishRideFixtures.startedAt, endedAt: Date(timeIntervalSince1970: TimeInterval(ended) / 1000), timeZone: "Europe/Warsaw",
+            media: [], tooShort: false, params: params
+        )
+    }
+
+    /// Nagranie z liczbami ze szkicu: 12,4 km, 1 h 32 min, 186 m, śr. 8,1 km/h, maks. 31 km/h, 142 pkt; stęp 3000 s, kłus 1500 s,
+    /// galop 300 s, postój 720 s.
+    static func sketch() -> Recording {
+        var recording = ride(seconds: 60).toRecording(source: FinishedRide.source(appVersion: "test"))
+        recording.id = "rec-1"
+        recording.trainingId = "t-1"
+        recording.version = 1
+        recording.totalSeconds = 5520
+        recording.movingSeconds = 4800
+        recording.stoppedSeconds = 720
+        recording.pausedSeconds = 0
+        recording.distanceMeters = 12_400
+        recording.avgMovingSpeedKmh = decimal("8.1")
+        recording.maxSpeedKmh = decimal("31.0")
+        recording.elevationGainM = 186
+        recording.elevationLossM = 150
+        recording.loadPoints = decimal("142.0")
+        recording.walkSeconds = 3000
+        recording.walkMeters = 6000
+        recording.walkAvgSpeedKmh = decimal("7.2")
+        recording.walkAvgCadence = decimal("110.0")
+        recording.trotSeconds = 1500
+        recording.trotMeters = 5000
+        recording.trotAvgSpeedKmh = decimal("12.0")
+        recording.trotAvgCadence = decimal("150.0")
+        recording.canterSeconds = 300
+        recording.canterMeters = 1400
+        recording.canterAvgSpeedKmh = decimal("16.8")
+        recording.canterAvgCadence = nil
+        return recording
+    }
+
+    static func changed(_ change: (inout Recording) -> Void) -> Recording {
+        var recording = sketch()
+        change(&recording)
+        return recording
+    }
+
+    /// Trening w trybie samodzielnym (koń „Grom”, ujeżdżenie, 01.10.2026), bez nagrania.
+    static func seedTraining(_ environment: AppEnvironment) async throws -> (horseId: String, trainingId: String) {
+        let horses = try await SnapshotHorses.seed(environment)
+        let grom = try XCTUnwrap(horses.first { $0.name == "Grom" }?.id)
+        try await environment.entries.seedDictionariesIfNeeded()
+        let dictionary = try await environment.entries.allDictionaryItems()
+        let type = try XCTUnwrap(dictionary.first { $0.dictionaryType == .trainingType && $0.value == "Ujeżdżenie" }?.id)
+        var training = TrainingInput()
+        training.horseId = grom
+        training.trainingDate = LocalDate(year: 2026, month: 10, day: 1)
+        training.trainingTypeId = type
+        training.durationMinutes = 15
+        let input = training
+        let created = try await environment.entries.perform { $0.createTraining(input) }
+        return (grom, try XCTUnwrap(created.saved?.record?.id))
+    }
+
+    /// Trening z nagraniem jazdy `ride`.
+    static func seedRecorded(_ environment: AppEnvironment, ride: FinishedRide? = nil) async throws -> (horseId: String, trainingId: String) {
+        let seeded = try await seedTraining(environment)
+        let jazda = ride ?? self.ride(seconds: 900)
+        try await environment.recordings.create(
+            trainingId: seeded.trainingId, recording: jazda.toRecording(source: FinishedRide.source(appVersion: "test")), track: jazda.track
+        )
+        return seeded
+    }
+}
+
+/// Teksty, kafle, tabela, wykres i przyciski sekcji (Android `RideStatsSectionTest.kt`, część sekcji).
+@MainActor
+final class RideStatsPresentationTests: XCTestCase {
+    func testStatsSectionShowsTilesAndGaitTable() {
+        let recording = RideDetailFixtures.sketch()
+
+        let tiles = RideStatsText.tiles(recording)
+        XCTAssertEqual(tiles.map(\.value), ["12,4 km", "1 h 32 min", "1 h 20 min", "8,1 km/h", "31,0 km/h", "186 m", "142 pkt"])
+        XCTAssertEqual(tr(tiles[2].labelKey), "Czas w ruchu")
+        XCTAssertEqual(tr(tiles[5].labelKey), "Przewyższenie")
+
+        let rows = RideStatsText.gaitRows(recording)
+        XCTAssertEqual(rows.map(\.gait), [.stop, .walk, .trot, .canter])
+        XCTAssertEqual(rows.map(\.percent), ["13%", "54%", "27%", "6%"])
+        XCTAssertEqual(rows[1].kilometers, "6,0")
+        XCTAssertEqual(rows[1].speed, "7,2")
+        XCTAssertEqual(rows[1].cadence, "110/min")
+        XCTAssertEqual([rows[0].kilometers, rows[0].speed, rows[0].cadence], ["—", "—", "—"])
+        XCTAssertEqual(rows[3].cadence, "—")
+    }
+
+    func testMissingValuesAndFractionalPoints() {
+        let recording = RideDetailFixtures.changed {
+            $0.avgMovingSpeedKmh = nil
+            $0.maxSpeedKmh = nil
+            $0.elevationGainM = nil
+            $0.loadPoints = RideDetailFixtures.decimal("14.50")
+        }
+
+        let values = RideStatsText.tiles(recording).map(\.value)
+
+        XCTAssertEqual(Array(values[3...]), ["—", "—", "—", "14,5 pkt"])
+    }
+
+    func testTrimmedAmounts() {
+        XCTAssertNil(RideStatsText.trimmed(RideDetailFixtures.sketch()))
+        XCTAssertEqual(RideStatsText.trimmed(RideDetailFixtures.changed { $0.trimmedStartSeconds = 240 }), "Przycięto 4 min z początku")
+        XCTAssertEqual(RideStatsText.trimmed(RideDetailFixtures.changed { $0.trimmedEndSeconds = 30 }), "Przycięto 30 s z końca")
+        let both = RideDetailFixtures.changed {
+            $0.trimmedStartSeconds = 3720
+            $0.trimmedEndSeconds = 45
+        }
+        XCTAssertEqual(RideStatsText.trimmed(both), "Przycięto 1 h 02 min z początku i 45 s z końca")
+    }
+
+    func testWeatherTexts() {
+        func weather(_ change: (inout Recording) -> Void) -> String? { RideStatsText.weather(RideDetailFixtures.changed(change)) }
+
+        XCTAssertEqual(weather { $0.weatherStatus = .pending }, "Pogoda: czekam na połączenie")
+        XCTAssertEqual(weather { $0.weatherStatus = .failed }, "Pogoda: niedostępna")
+        XCTAssertNil(weather { $0.weatherStatus = WeatherStatus.none })
+        XCTAssertNil(weather { $0.weatherStatus = .disabled })
+        XCTAssertEqual(weather { $0.weatherStatus = .fetched }, "Pogoda: brak danych")
+        XCTAssertEqual(
+            weather {
+                $0.weatherStatus = .fetched
+                $0.weatherTempC = RideDetailFixtures.decimal("8.9")
+                $0.weatherFeelsLikeC = RideDetailFixtures.decimal("6.2")
+                $0.weatherWindKmh = RideDetailFixtures.decimal("14.3")
+                $0.weatherPrecipMm = 0
+            },
+            "Pogoda: 9°C (odcz. 6°C), wiatr 14 km/h"
+        )
+        XCTAssertEqual(
+            weather {
+                $0.weatherStatus = .fetched
+                $0.weatherTempC = 12
+                $0.weatherPrecipMm = RideDetailFixtures.decimal("0.4")
+                $0.weatherHumidityPct = 81
+            },
+            "Pogoda: 12°C, opad 0,4 mm, wilgotność 81%"
+        )
+    }
+
+    func testLoadedTrackHasTheElevationAndSpeedChart() {
+        let ride = RideDetailFixtures.ride(seconds: 300) { 100 + Double($0) / 10 }
+
+        let chart = RideProfileModel(track: ride.track)
+
+        XCTAssertEqual(tr("ride_stats_chart_title"), "Wysokość i prędkość w czasie")
+        XCTAssertEqual(chart.altitude?.title, "Wysokość: 100–130 m")
+        XCTAssertEqual(chart.speed?.title, "Prędkość: do 7,9 km/h")
+        XCTAssertEqual(chart.startLabel, "00:00")
+        XCTAssertEqual(chart.endLabel, "05:00")
+        XCTAssertEqual(Set(chart.altitude?.points.map(\.run) ?? []), [0])
+    }
+
+    func testTrackWithoutAltitudeDrawsOnlyTheSpeedPanel() {
+        let chart = RideProfileModel(track: RideDetailFixtures.ride(seconds: 120) { _ in nil }.track)
+
+        XCTAssertNil(chart.altitude)
+        XCTAssertNotNil(chart.speed)
+        XCTAssertFalse(chart.isEmpty)
+    }
+
+    func testChartBreaksTheLineWhereDataIsMissing() {
+        let ride = RideDetailFixtures.ride(seconds: 100) { (40 ... 60).contains($0) ? nil : 100 }
+
+        let chart = RideProfileModel(track: ride.track)
+
+        XCTAssertEqual(Set(chart.altitude?.points.map(\.run) ?? []).count, 2)
+        XCTAssertEqual(Set(chart.speed?.points.map(\.run) ?? []).count, 1)
+    }
+
+    func testMapAndGpxButtonsAppearOnlyWhenTheirTargetsAreWired() {
+        let unwired = RideStatsButtons(hasTrack: true, recalculateOffered: false, busy: false, actions: RideStatsActions())
+        XCTAssertFalse(unwired.showsMap)
+        XCTAssertFalse(unwired.showsShareGpx)
+        XCTAssertFalse(unwired.showsRecalculate)
+
+        let wired = RideStatsActions(onMap: {}, onShareGpx: {})
+        let buttons = RideStatsButtons(hasTrack: true, recalculateOffered: true, busy: false, actions: wired)
+        XCTAssertTrue(buttons.showsMap && buttons.showsShareGpx && buttons.shareGpxEnabled)
+        XCTAssertTrue(buttons.showsRecalculate && buttons.recalculateEnabled)
+        XCTAssertFalse(RideStatsButtons(hasTrack: false, recalculateOffered: false, busy: false, actions: wired).shareGpxEnabled)
+    }
+
+    func testTrimWaitsForTheTrackAndBusyDisablesChanges() {
+        let missing = RideStatsButtons(hasTrack: false, recalculateOffered: true, busy: false, actions: RideStatsActions())
+        XCTAssertFalse(missing.trimEnabled)
+        XCTAssertFalse(missing.recalculateEnabled)
+        XCTAssertTrue(missing.deleteEnabled)
+
+        let busy = RideStatsButtons(hasTrack: true, recalculateOffered: true, busy: true, actions: RideStatsActions())
+        XCTAssertFalse(busy.trimEnabled || busy.recalculateEnabled || busy.deleteEnabled)
+    }
+
+    func testResultMessagesAreTheAndroidOnes() {
+        func message(_ action: RideRecordingAction, _ outcome: RideRecordingOutcome) -> String {
+            RideRecordingResult(action: action, outcome: outcome).message
+        }
+        XCTAssertEqual(message(.delete, .queued), "Nagranie przeniesiono do kosza.")
+        XCTAssertEqual(message(.recalculate, .saved), "Przeliczono nagranie.")
+        XCTAssertEqual(message(.trim, .saved), "Zapisano")
+        XCTAssertEqual(message(.trim, .queued), "Zapisano — wyślę po połączeniu z komputerem")
+        XCTAssertEqual(message(.trim, .conflict), tr("common_saved_conflict"))
+        XCTAssertEqual(message(.delete, .failed("Błąd.")), "Błąd.")
+    }
+}
+
+/// Model szczegółów nagrania (Android `RideStatsSectionTest.kt`, część `EntryDetailViewModel`) — tryb samodzielny, baza w pamięci.
+@MainActor
+final class RideDetailModelTests: XCTestCase {
+    private struct Boom: Error {}
+
+    private func detail(
+        _ environment: AppEnvironment, _ seeded: (horseId: String, trainingId: String), params: EffectiveRideParameters = RideDetailFixtures.params
+    ) async -> RideDetailModel {
+        let model = RideDetailModel(
+            trainingId: seeded.trainingId, horseId: seeded.horseId, recordings: environment.recordings, parameters: { _ in params }
+        )
+        await model.reload()
+        await model.waitForTrack()
+        return model
+    }
+
+    private func recorded() async throws -> (AppEnvironment, (horseId: String, trainingId: String)) {
+        let environment = makeEnvironment(mode: .standalone, variant: .light)
+        return (environment, try await RideDetailFixtures.seedRecorded(environment))
+    }
+
+    private func stored(_ environment: AppEnvironment, _ trainingId: String) async throws -> Recording? {
+        try await environment.recordings.byTraining(trainingId)?.recording
+    }
+
+    func testRecalculationIsOfferedOnlyForDifferentThresholdsAndClearsTheOffer() async throws {
+        let (env, seeded) = try await recorded()
+        let same = await detail(env, seeded)
+        XCTAssertNotNil(same.track.track)
+        XCTAssertFalse(same.recalculateOffered, "te same progi — bez oferty")
+
+        let different = await detail(env, seeded, params: RideDetailFixtures.changedParams)
+        XCTAssertTrue(different.recalculateOffered)
+        let before = try XCTUnwrap(different.recording?.recording)
+        XCTAssertEqual(before.walkSeconds, 0)
+        XCTAssertGreaterThan(before.trotSeconds, 0)
+
+        await different.recalculate()
+        await different.waitForTrack()
+
+        XCTAssertEqual(different.result?.action, .recalculate)
+        XCTAssertEqual(different.result?.outcome, .saved)
+        let after = try XCTUnwrap(different.recording?.recording)
+        XCTAssertGreaterThan(after.walkSeconds, 0)
+        XCTAssertEqual(after.trotSeconds, 0)
+        XCTAssertEqual(after.gaitThresholdsUsed, RideDetailFixtures.changedParams.thresholds)
+        XCTAssertFalse(different.recalculateOffered, "po przeliczeniu progi są zgodne")
+        XCTAssertEqual(after.id, before.id, "to samo nagranie, nowa wersja")
+        XCTAssertGreaterThan(after.version, before.version)
+        XCTAssertEqual(different.track.track?.points.count, before.pointCount, "trasa bez zmian")
+        XCTAssertFalse(different.busy)
+    }
+
+    func testDeleteAsksMovesToTrashAndCanBeUndone() async throws {
+        let (env, seeded) = try await recorded()
+        let model = await detail(env, seeded)
+        let recordingId = try XCTUnwrap(model.recording?.recording.id)
+
+        model.requestDelete()
+        XCTAssertTrue(model.confirmingDelete, "najpierw pytanie")
+        let kept = try await stored(env, seeded.trainingId)
+        XCTAssertNotNil(kept, "przed potwierdzeniem nagranie zostaje")
+        model.cancelDelete()
+        XCTAssertFalse(model.confirmingDelete)
+
+        model.requestDelete()
+        await model.confirmDelete()
+
+        XCTAssertEqual(model.result?.action, .delete)
+        XCTAssertEqual(model.result?.outcome, .saved)
+        XCTAssertNil(model.recording, "nagranie zniknęło z treningu")
+        let row = try await env.store.get(.trainingRecording, id: recordingId)
+        XCTAssertEqual(row?.isDeleted, true, "w koszu, nie usunięte na stałe")
+        let training = try await env.entries.record(.training, id: seeded.trainingId)
+        XCTAssertNotNil(training, "trening zostaje")
+
+        let deletion = try XCTUnwrap(model.result?.deletion)
+        await model.undoDelete(deletion)
+        await model.waitForTrack()
+
+        XCTAssertEqual(model.recording?.recording.id, recordingId)
+        XCTAssertNotNil(model.track.track)
+    }
+
+    func testTrimmingKeepsTheStoredThresholdsAndSumsTheCut() async throws {
+        let (env, seeded) = try await recorded()
+        // Koń ma teraz inne progi — samo przycięcie nie może ich zastosować (STA-05).
+        let model = await detail(env, seeded, params: RideDetailFixtures.changedParams)
+        let before = try XCTUnwrap(model.recording?.recording)
+
+        model.openTrim()
+        XCTAssertTrue(model.trimming)
+        await model.applyTrim(cutStartSeconds: 60, cutEndSeconds: 30)
+        await model.waitForTrack()
+
+        XCTAssertEqual(model.result?.action, .trim)
+        XCTAssertEqual(model.result?.outcome, .saved)
+        XCTAssertFalse(model.trimming, "po zapisie ekran przycinania się zamyka")
+        let after = try XCTUnwrap(model.recording?.recording)
+        XCTAssertEqual(after.trimmedStartSeconds, 60)
+        XCTAssertEqual(after.trimmedEndSeconds, 30)
+        XCTAssertEqual(after.totalSeconds, before.totalSeconds - 90)
+        XCTAssertLessThan(after.pointCount, before.pointCount)
+        XCTAssertEqual(after.gaitThresholdsUsed, before.gaitThresholdsUsed, "progi z nagrania, nie obecne ustawienia konia")
+        XCTAssertEqual(after.id, before.id)
+        XCTAssertEqual(model.track.track?.points.count, after.pointCount, "trasa zastąpiona przyciętą")
+        XCTAssertTrue(model.recalculateOffered, "obecne progi nadal różnią się od zapisanych")
+    }
+
+    func testTrimLeavingTooLittleRouteIsRefusedAndTheScreenStaysOpen() async throws {
+        let (env, seeded) = try await recorded()
+        let model = await detail(env, seeded)
+        let before = try XCTUnwrap(model.recording?.recording)
+
+        model.openTrim()
+        await model.applyTrim(cutStartSeconds: 450, cutEndSeconds: 450)
+
+        XCTAssertTrue(model.trimRefused)
+        XCTAssertTrue(model.trimming)
+        XCTAssertNil(model.result)
+        XCTAssertFalse(model.busy)
+        let after = try await stored(env, seeded.trainingId)
+        XCTAssertEqual(after, before, "nic nie zapisano")
+    }
+
+    func testUnexpectedErrorReleasesTheBusyFlagAndIsReported() async throws {
+        let (env, seeded) = try await recorded()
+        let model = await detail(env, seeded)
+        let before = try XCTUnwrap(model.recording?.recording)
+
+        await model.change(.recalculate) { _, _, _ in throw Boom() }
+
+        XCTAssertFalse(model.busy)
+        XCTAssertEqual(model.result?.action, .recalculate)
+        XCTAssertEqual(model.result?.outcome, .failed(tr("ride_stats_failed")))
+        let unchanged = try await stored(env, seeded.trainingId)
+        XCTAssertEqual(unchanged, before, "nic nie zapisano")
+
+        // Przycinanie też: błąd inny niż „za mało trasy” to komunikat, nie `trimRefused`.
+        model.consumeResult()
+        model.openTrim()
+        await model.change(.trim) { _, _, _ in throw Boom() }
+        XCTAssertFalse(model.busy)
+        XCTAssertFalse(model.trimRefused)
+        XCTAssertTrue(model.trimming)
+        XCTAssertEqual(model.trimFailure, tr("ride_stats_failed"))
+        XCTAssertEqual(model.result?.outcome, .failed(tr("ride_stats_failed")))
+    }
+
+    func testDamagedRouteShowsRouteUnavailable() async throws {
+        let (env, seeded) = try await recorded()
+        let recording = try await stored(env, seeded.trainingId)
+        let recordingId = try XCTUnwrap(recording?.id)
+        try await env.store.putTrack(StoredTrack(recordingId: recordingId, version: 1, format: ZkTrack.format, data: Data([1, 2, 3])))
+
+        let model = await detail(env, seeded)
+
+        XCTAssertEqual(model.track, .unavailable)
+        XCTAssertEqual(model.recording?.recording.id, recordingId, "statystyki z nagrania zostają")
+        model.openTrim()
+        XCTAssertFalse(model.trimming, "bez trasy nie ma przycinania")
+    }
+
+    func testTrainingWithoutARecordingHasNoSection() async throws {
+        let env = makeEnvironment(mode: .standalone, variant: .light)
+        let model = await detail(env, try await RideDetailFixtures.seedTraining(env))
+
+        XCTAssertNil(model.recording)
+        XCTAssertFalse(model.recalculateOffered)
+        model.requestDelete()
+        XCTAssertFalse(model.confirmingDelete)
+    }
+
+    func testListLoadsTheSummariesInOneMap() async throws {
+        let (env, seeded) = try await recorded()
+        let trainings = try await env.entries.records(.training, as: LocalTraining.self)
+        let type = try XCTUnwrap(trainings.first?.trainingTypeId)
+        var input = TrainingInput()
+        input.horseId = seeded.horseId
+        input.trainingDate = LocalDate(year: 2026, month: 9, day: 2)
+        input.trainingTypeId = type
+        let value = input
+        let created = try await env.entries.perform { $0.createTraining(value) }
+        let plain = try XCTUnwrap(created.saved?.record?.id)
+
+        let summaries = try await env.recordings.summaries([seeded.trainingId, plain])
+
+        XCTAssertEqual(Array(summaries.keys), [seeded.trainingId], "tylko trening z nagraniem ma wpis")
+        XCTAssertEqual(summaries[seeded.trainingId]?.distanceMeters, RideDetailFixtures.ride(seconds: 900).stats.distanceMeters)
+    }
+}
+
+/// Edycja treningu z nagraniem (Android `TrainingWithRecordingFormTest.kt`): koń i data zablokowane, blokada idzie za nagraniem.
+@MainActor
+final class TrainingWithRecordingFormLogicTests: XCTestCase {
+    private let now = LocalDateTime("2026-10-05T14:30:00")!
+
+    private func form(_ environment: AppEnvironment, _ trainingId: String, kind: FormKind = .training) async throws -> EntryFormModel {
+        let record = try await environment.entries.record(.training, id: trainingId)
+        let model = EntryFormModel(kind: kind, editing: try XCTUnwrap(record), today: environment.dates.today(), now: now)
+        await model.load(using: environment)
+        return model
+    }
+
+    func testHorseAndDateAreLockedAndTheLockFollowsTheRecording() async throws {
+        let env = makeEnvironment(mode: .standalone, variant: .light)
+        let seeded = try await RideDetailFixtures.seedRecorded(env)
+
+        let model = try await form(env, seeded.trainingId)
+
+        XCTAssertTrue(model.recordingLocked)
+        XCTAssertTrue(model.horseAndDateLocked)
+
+        let view = try await env.recordings.byTraining(seeded.trainingId)
+        _ = try await env.recordings.delete(recordingId: try XCTUnwrap(view?.recording.id))
+        await model.refreshRecordingLock(using: env)
+
+        XCTAssertFalse(model.horseAndDateLocked, "po usunięciu nagrania pola wracają do edycji")
+    }
+
+    func testNewTrainingAndTrainingWithoutRecordingAreNotLocked() async throws {
+        let env = makeEnvironment(mode: .standalone, variant: .light)
+        let seeded = try await RideDetailFixtures.seedTraining(env)
+
+        let plain = try await form(env, seeded.trainingId)
+        XCTAssertFalse(plain.horseAndDateLocked)
+
+        let fresh = EntryFormModel(kind: .training, horseId: seeded.horseId, today: env.dates.today(), now: now)
+        await fresh.load(using: env)
+        XCTAssertFalse(fresh.horseAndDateLocked)
+    }
+
+    func testTheRecordingLockAppliesOnlyToTrainings() async throws {
+        let env = makeEnvironment(mode: .standalone, variant: .light)
+        let seeded = try await RideDetailFixtures.seedRecorded(env)
+
+        let other = try await form(env, seeded.trainingId, kind: .note)
+
+        XCTAssertFalse(other.recordingLocked)
+        XCTAssertFalse(other.horseAndDateLocked)
+    }
+
+    /// NAG-20: trening z jazdy ma konia i datę z nagrania.
+    func testTheFormOfARecordedRideLocksHorseAndDate() {
+        let model = EntryFormModel.forRide(
+            RideDetailFixtures.ride(seconds: 120), zone: TimeZone(identifier: "Europe/Warsaw")!, defaults: RideDefaults.builtIn, types: [], now: now
+        ) { _, _ in throw RideSaveError.unavailable }
+
+        XCTAssertTrue(model.horseAndDateLocked)
+        XCTAssertFalse(model.recordingLocked, "podpowiedź o usunięciu nagrania jest tylko przy edycji")
+    }
+}
+
+/// Migawki sekcji, zablokowanego formularza i wiersza listy z trasą. Nazwa klasy sortuje ją po klasach z dużymi tytułami; widoki nie
+/// używają dużych tytułów (pułapka opisana w `TrainingsRideFlowSnapshotTests`).
+@MainActor
+final class TrainingsRideStatsSnapshotTests: XCTestCase {
+    /// Sekcja z nagraniem w kolorach wszystkich chodów, przycięciem, pogodą i ofertą przeliczenia.
+    private func section(_ track: RideTrackState? = nil) -> RideStatsSection {
+        let ride = FinishRideFixtures.ride()
+        var recording = ride.toRecording(source: FinishedRide.source(appVersion: "test"), weatherStatus: .fetched)
+        recording.id = "rec-1"
+        recording.trainingId = "t-1"
+        recording.version = 1
+        recording.elevationGainM = 186
+        recording.trimmedStartSeconds = 240
+        recording.weatherTempC = 9
+        recording.weatherFeelsLikeC = 6
+        recording.weatherWindKmh = 14
+        // Falująca wysokość — wykres ma co pokazać.
+        var route = ride.track
+        route.points = route.points.enumerated().map { index, point in
+            var changed = point
+            changed.altM = 100 + 15 * sin(Double(index) / 60)
+            return changed
+        }
+        return RideStatsSection(
+            view: RecordingView(recording: recording, hasTrack: true, pendingUpload: false), track: track ?? .ready(route),
+            recalculateOffered: true
+        )
+    }
+
+    private func scrolled(_ content: some View, anchor: UnitPoint = .top) -> some View {
+        ScrollView { content.padding(.horizontal, Spacing.screenEdge).padding(.bottom, Spacing.screenEdge) }
+            .defaultScrollAnchor(anchor)
+            .background(HorselyColor.background)
+    }
+
+    func testStatsSection() async {
+        for variant in SnapshotVariant.allCases {
+            await assertSettledScreen(scrolled(section()), name: "ride-stats-top", variant: variant)
+            await assertSettledScreen(scrolled(section(), anchor: .bottom), name: "ride-stats-bottom", variant: variant)
+        }
+    }
+
+    /// Tabela chodów i wykres przy tekście 200 % (w całej sekcji wypadają między górą a dołem).
+    func testGaitTableAtTheLargestText() async {
+        let rows = RideStatsText.gaitRows(RideDetailFixtures.sketch())
+        await assertSettledScreen(scrolled(RideGaitTable(rows: rows)), name: "ride-stats-gaits", variant: .xxxl)
+    }
+
+    func testRouteUnavailableAndWaitingForUpload() async {
+        let recording = RideDetailFixtures.changed { $0.weatherStatus = .pending }
+        let view = RideStatsSection(
+            view: RecordingView(recording: recording, hasTrack: false, pendingUpload: true), track: .unavailable, recalculateOffered: false
+        )
+        for variant in [SnapshotVariant.light, .dark] {
+            await assertSettledScreen(scrolled(view), name: "ride-stats-unavailable", variant: variant)
+        }
+    }
+
+    func testTrainingDetailWithARecording() async throws {
+        let env = makeEnvironment(mode: .standalone, variant: .light)
+        let seeded = try await RideDetailFixtures.seedRecorded(env)
+        let view = NavigationStack { EntryDetailView(route: EntryRoute(recordType: .training, id: seeded.trainingId)) }
+        await assertSettledScreen(view.environment(env), name: "training-detail-recording", variant: .light)
+    }
+
+    func testEditFormOfATrainingWithARecording() async throws {
+        for variant in [SnapshotVariant.light, .dark, .xxxl] {
+            let env = makeEnvironment(mode: .standalone, variant: variant)
+            let seeded = try await RideDetailFixtures.seedRecorded(env)
+            let record = try await env.entries.record(.training, id: seeded.trainingId)
+            let model = EntryFormModel(kind: .training, editing: try XCTUnwrap(record), today: env.dates.today(), now: env.dates.now())
+            await assertSettledScreen(EntryFormView(model: model) { _, _ in }.environment(env), name: "training-locked-form", variant: variant)
+        }
+    }
+
+    func testHorseTrainingsRowWithARoute() async throws {
+        for variant in SnapshotVariant.allCases {
+            let env = makeEnvironment(mode: .standalone, variant: variant)
+            let seeded = try await RideDetailFixtures.seedRecorded(env)
+            await assertSettledScreen(scrolled(TrainingsTab(horseId: seeded.horseId)).environment(env), name: "trainings-tab-route", variant: variant)
+        }
+    }
+}
