@@ -60,8 +60,10 @@ final class TrainingsRideFlowSnapshotTests: XCTestCase {
         return Track(startedAtMillis: start, points: points, pauses: [])
     }
 
+    /// Bez kafli MapKit (z sieci — niepowtarzalne): w miejscu małej mapy stoi sam ślad.
     private func recording(_ ride: ActiveRide?, loading: Bool = false) -> some View {
         NavigationStack { RideRecordingScreen(ride: ride, loading: loading, seconds: ride?.snapshot.activeSeconds ?? 0, track: ride == nil ? nil : track) }
+            .environment(\.rideMapTiles, false)
     }
 
     // MARK: Ekran nagrywania

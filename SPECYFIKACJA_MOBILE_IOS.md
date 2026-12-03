@@ -1883,8 +1883,18 @@ Kryteria wersji 2.0.1: **SC-001** pliki wzorcowe programu 2.0.0 (słowniki, koń
 
 - **MapKit zamiast Google Maps** — iOS używa natywnego MapKit z `MapPolyline` w kolorach chodów; brak klucza API.
 - **Przełącznik widoku**: Satelita (`.imagery`), Teren (`.hybrid(elevation: .realistic)`), Mapa (`.standard`); domyślnie Satelita.
-- **Brak klucza Google Maps** — nie wymaga nowego sekretu CI.
+- **Brak klucza Google Maps** — nie wymaga nowego sekretu CI; komunikat „Mapa niedostępna w tej wersji” nie występuje.
 - **Offline** — MapKit pokazuje to, co ma w pamięci podręcznej; ślad i statystyki są zawsze widoczne.
+- **Mała mapa** (ekran nagrywania, karta „Nagranie”) to mapa satelitarna MapKit bez gestów, przełącznika i pinezek (Android: mapa
+  w trybie „lite”). Przed pierwszym punktem stoi sam ślad, bez pobierania kafli. Szczegóły treningu pokazują sam ślad, a „Mapa” otwiera
+  mapę na pełnym ekranie.
+- **Pozycja użytkownika** — mapa jej nie pokazuje, nie włącza lokalizacji i nie prosi o zgodę (jak Android); rysuje tylko zapisany ślad.
+- **Znaczniki**: własne kółka z ikonami Material w odcieniach pinezek Androida (start błękitny, meta fioletowa, zdjęcia i filmy różowe,
+  dotknięty punkt żółty). Dotknięcie pinezki otwiera podgląd załącznika w arkuszu. Pinezki mają tylko zapisane załączniki (jak Android:
+  bez czekających w kolejce) z miejscem i chwilą wykonania w czasie jazdy.
+- **Dotknięcie śladu** (czas, prędkość, chód): promień to 24 pt ekranu przeliczone przez MapKit (`MapProxy`), nie wzór z poziomu
+  przybliżenia. Kamera dopasowuje się do obszaru śladu; pełny ekran pozwala przesuwać, przybliżać i obracać mapę, bez pochylania.
+- **Długa jazda**: rysowane polilinie są upraszczane do ok. 2000 punktów (granice chodów i pauz zostają), jak w Androidzie.
 
 ### 9.2 Zgody w `Info.plist`
 
@@ -1973,7 +1983,8 @@ Reguły i teksty jak w Androidzie 3.0.2; różnice:
 - **Przycinanie**: po zmianie nagrania suwaki ekranu przycinania wracają do zera.
 - **Tabela chodów** przy dużym tekście zmienia się w osobne bloki dla każdego chodu; każdy wiersz to jeden element VoiceOver.
 - **Wykres wysokości i prędkości**: Swift Charts (`LineMark`), linia przerywana tam, gdzie brakuje danych.
-- **„Mapa” i „Udostępnij trasę (GPX)”** pojawiają się dopiero z ekranem mapy i eksportem GPX.
+- **„Udostępnij trasę (GPX)”** pojawia się dopiero z eksportem GPX. „Mapa” działa także bez trasy w telefonie — ekran mapy sam ją
+  wczytuje albo pokazuje „Trasa niedostępna” (tak samo przy pustej trasie).
 - **Blokada konia i daty** (NAG-25) obejmuje także formularz zapisu zakończonej jazdy; zablokowana data nie ma przycisku czyszczenia.
 - **Lista treningów**: ikona trasy i dystans w dziale „Treningi” i na karcie konia; oś czasu nie zawiera treningów.
 

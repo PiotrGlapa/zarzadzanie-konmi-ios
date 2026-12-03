@@ -96,6 +96,8 @@ final class RideDetailModel {
     /// Inny błąd zapisu przycięcia, pokazany na ekranie przycinania.
     private(set) var trimFailure: String?
     private(set) var confirmingDelete = false
+    /// Otwarta mapa jazdy na pełnym ekranie („Mapa”).
+    private(set) var showingMap = false
     /// Ostatni wynik do pokazania w komunikacie (`consumeResult`).
     private(set) var result: RideRecordingResult?
 
@@ -172,6 +174,17 @@ final class RideDetailModel {
     /// Czeka na trwające wczytywanie trasy (testy).
     func waitForTrack() async {
         await trackTask?.value
+    }
+
+    // MARK: Mapa
+
+    /// „Mapa”: działa także bez trasy w telefonie — ekran mapy sam ją wczytuje albo mówi, że jest niedostępna.
+    func openMap() {
+        if recording != nil { showingMap = true }
+    }
+
+    func closeMap() {
+        showingMap = false
     }
 
     // MARK: Przycinanie i przeliczanie

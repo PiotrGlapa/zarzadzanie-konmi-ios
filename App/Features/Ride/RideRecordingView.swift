@@ -2,9 +2,9 @@ import HorselyCore
 import HorselyKit
 import SwiftUI
 
-// Ekran nagrywania (Task 17 = Android 3.0.2 `RideRecordingScreen.kt`, NAG-07): koń, czas, dystans, prędkość, chód, mały ślad trasy
-// (`RideTrackPreview` — do Task 23, w którym wchodzi mapa MapKit), „Pauza / Wznów”, „Zdjęcie / film” (ZAT-05) i „Zakończ”
-// z potwierdzeniem. Nagrywa kontroler (`RideRecordingController`) — ekran tylko pokazuje stan ze sklepu sesji i wysyła polecenia.
+// Ekran nagrywania (Task 17 = Android 3.0.2 `RideRecordingScreen.kt`, NAG-07): koń, czas, dystans, prędkość, chód, mała mapa
+// (`RideMapView`), „Pauza / Wznów”, „Zdjęcie / film” (ZAT-05) i „Zakończ” z potwierdzeniem. Nagrywa kontroler
+// (`RideRecordingController`) — ekran tylko pokazuje stan ze sklepu sesji i wysyła polecenia.
 
 /// Stan ekranu nagrywania (Android `RideRecordingViewModel`): jazda z JEDYNEGO sklepu sesji (`observeActiveRide`), zegar sekundowy
 /// między zapisami (migawka odświeża się co 5 s), ślad trasy czytany najwyżej co 10 s.
@@ -232,7 +232,7 @@ struct RideRecordingScreen: View {
     }
 }
 
-/// Treść ekranu: koń, komunikat stanu, zegar, dystans / prędkość / chód i ślad trasy.
+/// Treść ekranu: koń, komunikat stanu, zegar, dystans / prędkość / chód i mała mapa.
 struct RideRecordingContent: View {
     let ride: ActiveRide
     let seconds: Int
@@ -265,7 +265,7 @@ struct RideRecordingContent: View {
             HStack(alignment: .top) { stats(spaced: true) }
             VStack(alignment: .leading, spacing: Spacing.between) { stats(spaced: false) }
         }
-        RideTrackPreview(track: track ?? Track(startedAtMillis: Int64(ride.startedAt.timeIntervalSince1970 * 1000), points: [], pauses: []))
+        RideMapView(track: track ?? Track(startedAtMillis: Int64(ride.startedAt.timeIntervalSince1970 * 1000), points: [], pauses: []))
             .frame(height: 240)
             .frame(maxWidth: .infinity)
             .background(HorselyColor.surfaceVariant)
@@ -365,12 +365,13 @@ private struct RideControls: View {
     }
 }
 
-/// Mały ślad jazdy (Android `TrackCanvas` sprzed mapy, decyzja R4): linia przez zapisane punkty, dopasowana do ramki, z kropką startu
-/// i bieżącego położenia. Bez współrzędnych w opisie dla czytnika ekranu — tylko „Ślad jazdy”. Mapa MapKit — Task 23.
-/// Z `segments` (szczegóły treningu) ślad ma kolory chodów, urywa się na pauzie, a start i meta mają kolory z Androida.
+/// Ślad jazdy bez mapy (Android `TrackCanvas`): linia przez zapisane punkty, dopasowana do ramki, z kropką startu i bieżącego
+/// położenia. Bez współrzędnych w opisie dla czytnika ekranu — tylko „Ślad jazdy”. Stoi w szczegółach treningu i przycinaniu, a w małej
+/// mapie (`RideMapView`) do czasu policzenia modelu. Z `segments` ślad ma kolory chodów, urywa się na pauzie, a start i meta mają kolory
+/// z Androida.
 struct RideTrackPreview: View {
     let track: Track
-    /// `nil` — ślad w jednym kolorze (nagrywanie, karta nagrania, przycinanie).
+    /// `nil` — ślad w jednym kolorze, bez przerw na pauzach (przycinanie).
     var segments: [GaitSegment]?
 
     var body: some View {

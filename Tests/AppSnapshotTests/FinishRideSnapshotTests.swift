@@ -441,7 +441,10 @@ final class TrainingsFinishRideSnapshotTests: XCTestCase {
     func testFinishForm() async throws {
         for variant in SnapshotVariant.allCases {
             let (env, model) = try await finishScreen(variant)
-            await assertSettledScreen(RideFinishContent(model: model).environment(env), name: "ride-finish-form", variant: variant)
+            // Karta nagrania bez kafli MapKit (z sieci — niepowtarzalne): w miejscu małej mapy stoi sam ślad.
+            await assertSettledScreen(
+                RideFinishContent(model: model).environment(env).environment(\.rideMapTiles, false), name: "ride-finish-form", variant: variant
+            )
         }
     }
 

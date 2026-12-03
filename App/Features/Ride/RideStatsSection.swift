@@ -6,8 +6,8 @@ import SwiftUI
 // Sekcja „Statystyki jazdy” szczegółów treningu z nagraniem (Task 22 = Android 3.0.2 `RideStatsSection.kt`, STA-05, STA-06): ślad w kolorach
 // chodów, przycięcie, pogoda, kafle, pasek i tabela chodów, wykres wysokości i prędkości w czasie oraz przyciski.
 
-/// Działania sekcji. `onMap` (mapa — Task 23) i `onShareGpx` (udostępnianie GPX — Task 24): przycisk pojawia się tylko, gdy odpowiednie
-/// wywołanie jest podane (`nil` — cel jeszcze nie istnieje).
+/// Działania sekcji. `onMap` (mapa jazdy na pełnym ekranie) i `onShareGpx` (udostępnianie GPX — Task 24): przycisk pojawia się tylko, gdy
+/// odpowiednie wywołanie jest podane (`nil` — cel jeszcze nie istnieje).
 struct RideStatsActions {
     var onMap: (() -> Void)?
     var onShareGpx: (() -> Void)?
@@ -235,7 +235,7 @@ struct RideStatsSection: View {
             note(tr("ride_stats_recalculate_hint"))
             button("ride_stats_recalculate", id: "ride-stats-recalculate", enabled: state.recalculateEnabled, action: actions.onRecalculate)
         }
-        // „Mapa” (Task 23) i „Udostępnij trasę (GPX)” (Task 24) — przyciski pojawiają się po podaniu wywołań w `RideStatsActions`.
+        // „Mapa” i „Udostępnij trasę (GPX)” (Task 24) — przyciski pojawiają się po podaniu wywołań w `RideStatsActions`.
         if state.showsMap || state.showsShareGpx {
             HStack(spacing: 12) {
                 if let open = actions.onMap { button("ride_stats_map", id: "ride-stats-map", enabled: true, action: open) }
@@ -482,6 +482,7 @@ struct TrainingRouteLabel: View {
 /// Sekcja nagrania w szczegółach treningu razem z potwierdzeniem usunięcia, ekranem przycinania i komunikatami. Kontener zostaje także po
 /// usunięciu nagrania, żeby komunikat z „Cofnij” doszedł do ekranu.
 struct TrainingRideSection: View {
+    @Environment(AppEnvironment.self) private var environment
     let model: RideDetailModel
     let onMessage: (BannerMessage) -> Void
 
@@ -491,7 +492,8 @@ struct TrainingRideSection: View {
                 RideStatsSection(
                     view: view, track: model.track, recalculateOffered: model.recalculateOffered,
                     actions: RideStatsActions(
-                        onTrim: { model.openTrim() }, onDelete: { model.requestDelete() }, onRecalculate: { Task { await model.recalculate() } }
+                        onMap: { model.openMap() }, onTrim: { model.openTrim() }, onDelete: { model.requestDelete() },
+                        onRecalculate: { Task { await model.recalculate() } }
                     ),
                     busy: model.busy
                 )
@@ -506,6 +508,11 @@ struct TrainingRideSection: View {
         }
         .fullScreenCover(isPresented: Binding(get: { model.trimming }, set: { if !$0 { model.closeTrim() } })) {
             RideTrimCover(model: model)
+        }
+        .fullScreenCover(isPresented: Binding(get: { model.showingMap }, set: { if !$0 { model.closeMap() } })) {
+            RideMapCover(trainingId: model.trainingId) { model.closeMap() }
+                .environment(environment)
+                .tint(HorselyColor.primary)
         }
         .onChange(of: model.result?.id) { _, _ in show() }
     }

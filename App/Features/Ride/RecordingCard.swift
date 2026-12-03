@@ -2,8 +2,8 @@ import HorselyCore
 import HorselyKit
 import SwiftUI
 
-// Karta „Nagranie” nad formularzem treningu z jazdy (Task 21 = Android 3.0.2 `RecordingCard.kt`, NAG-20): ślad trasy (mapa MapKit — Task 23),
-// dystans, czas, pasek chodów, informacja o przycięciu, „Przytnij” i „Załączniki z jazdy (N)”.
+// Karta „Nagranie” nad formularzem treningu z jazdy (Task 21 = Android 3.0.2 `RecordingCard.kt`, NAG-20): mała mapa ze śladem w kolorach
+// chodów (`RideMapView`), dystans, czas, pasek chodów, informacja o przycięciu, „Przytnij” i „Załączniki z jazdy (N)”.
 
 /// Karta „Nagranie”. „Przytnij” jest nieaktywne dla jazdy, której nie da się zapisać (mniej niż 2 punkty); lista plików — gdy są pliki.
 struct RecordingCard: View {
@@ -15,7 +15,7 @@ struct RecordingCard: View {
         let stats = ride.stats
         VStack(alignment: .leading, spacing: 12) {
             Text("ride_card_title").font(.headline).foregroundStyle(HorselyColor.onBackground).accessibilityAddTraits(.isHeader)
-            RideTrackPreview(track: ride.track)
+            RideMapView(track: ride.track, segments: stats.segments)
                 .frame(height: 160)
                 .frame(maxWidth: .infinity)
                 .background(HorselyColor.surfaceVariant)

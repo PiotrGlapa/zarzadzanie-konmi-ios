@@ -11,6 +11,12 @@ enum GaitColors {
     /// Znaczniki startu i mety śladu w kolorach chodów (Android `TrackCanvas.kt`).
     static let start = Color(hex: 0x1E88E5)
     static let finish = Color(hex: 0x212121)
+    /// Znaczniki na mapie w odcieniach pinezek Androida (`RideMapScreen.kt`): start błękitny, meta fioletowa, zdjęcia i filmy różowe,
+    /// dotknięty punkt śladu żółty.
+    static let mapStart = Color(hex: 0x007FFF)
+    static let mapFinish = Color(hex: 0x7F00FF)
+    static let mapPin = Color(hex: 0xFF007F)
+    static let mapSelected = Color(hex: 0xFFD600)
 
     static func of(_ gait: Gait) -> Color {
         switch gait {

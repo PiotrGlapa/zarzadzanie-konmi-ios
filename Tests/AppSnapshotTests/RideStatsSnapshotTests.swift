@@ -582,7 +582,7 @@ final class TrainingsRideStatsSnapshotTests: XCTestCase {
         }
         return RideStatsSection(
             view: RecordingView(recording: recording, hasTrack: true, pendingUpload: false), track: track ?? .ready(route),
-            recalculateOffered: true
+            recalculateOffered: true, actions: RideStatsActions(onMap: {})
         )
     }
 
