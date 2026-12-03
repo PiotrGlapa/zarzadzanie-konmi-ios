@@ -22,3 +22,9 @@ Skopiowane bez zmian (bajt w bajt, `cmp`) z `core/src/test/resources/golden/zk-t
 Skopiowane bez zmian (bajt w bajt, sha256 i id obiektu Git) z `core/src/test/resources/golden/ride-stats/` Androida 3.0.2 (gałąź
 `007-treningi-nagrania`, commit `d001659`): `README.md` (umowa algorytmu) oraz `input.json` i `expected.json` ośmiu przypadków. Czyta je
 `RideStatsGoldenTests`.
+
+## `weather/` (odpowiedź Open-Meteo, aplikacja 3.0.2)
+
+`forecast.json` — skopiowany bez zmian (bajt w bajt, `cmp`) z `core/src/test/resources/weather/forecast.json` Androida 3.0.2 (gałąź
+`007-treningi-nagrania`, commit `13279f2`). Czyta go `WeatherTests`; ta sama kopia w `HorselyKitTests/Resources/weather/` służy
+`WeatherFetcherTests`.
