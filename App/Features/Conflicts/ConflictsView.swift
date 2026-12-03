@@ -23,7 +23,7 @@ struct ConflictsView: View {
                         NavigationLink {
                             ConflictDetailView(conflictId: conflict.id)
                         } label: {
-                            ConflictRow(conflict: conflict)
+                            ConflictRow(conflict: conflict, summary: ConflictTexts.summary(conflict, in: environment.queue))
                         }
                         .buttonStyle(.plain)
                     }
@@ -74,12 +74,14 @@ struct ConflictsView: View {
 
 struct ConflictRow: View {
     let conflict: Conflict
+    /// Opis operacji kolejki (bez treści wpisu) — tytuł rekordów jazd.
+    let summary: String?
 
     var body: some View {
         HStack(spacing: Spacing.between) {
             HIcon(name: "sync_problem", size: 24).foregroundStyle(HorselyColor.warning)
             VStack(alignment: .leading, spacing: 2) {
-                Text(ConflictTexts.title(conflict)).font(.body.weight(.semibold)).foregroundStyle(HorselyColor.onBackground)
+                Text(ConflictTexts.title(conflict, summary: summary)).font(.body.weight(.semibold)).foregroundStyle(HorselyColor.onBackground)
                 Text(LocalizedStringKey(ConflictTexts.kindKey(conflict.kind))).font(.footnote).foregroundStyle(HorselyColor.onSurfaceVariant)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -103,15 +105,42 @@ enum ConflictTexts {
         }
     }
 
-    /// Tytuł rekordu z treści (imię, tytuł, nazwa) albo rodzaj rekordu.
-    static func title(_ conflict: Conflict) -> String {
+    /// Opis operacji, której dotyczy konflikt („Parametry jazd konia · Grom”); `nil`, gdy operacji już nie ma.
+    static func summary(_ conflict: Conflict, in queue: QueueSnapshot) -> String? {
+        queue.operations.first { $0.id == conflict.operationId }.map(\.summary).flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// Tytuł rekordu: dla rekordów jazd opis operacji (jak w Androidzie), dla pozostałych nazwa z treści (imię, tytuł, nazwa),
+    /// a bez niej opis operacji albo rodzaj rekordu.
+    static func title(_ conflict: Conflict, summary: String? = nil) -> String {
+        if let rideName = rideName(conflict.recordType) { return summary ?? rideName }
         for text in [conflict.mine, conflict.theirs].compactMap({ $0 }) {
             guard let object = JSONValue.object(text) else { continue }
             for key in ["name", "title", "productName"] {
                 if let value = object[key]?.stringValue, !value.isEmpty { return value }
             }
         }
-        return conflict.recordType.rawValue
+        return summary ?? conflict.recordType.rawValue
+    }
+
+    private static func rideName(_ type: RecordType) -> String? {
+        switch type {
+        case .rideDefaults: OperationKind.putRideDefaults.label
+        case .horseRideProfile: OperationKind.putHorseRideProfile.label
+        case .trainingRecording: OperationKind.putRecording.label
+        default: nil
+        }
+    }
+
+    /// Wiersze porównania: rekordy jazd czytelne jak w Androidzie (`names`: `id` → nazwa konia i pozycji słownika), pozostałe płasko.
+    static func rows(_ conflict: Conflict, names: [String: String]) -> [ConflictFieldDiff] {
+        guard ConflictDiff.isRideRecord(conflict.recordType) else { return ConflictDiff.fields(mine: conflict.mine, theirs: conflict.theirs) }
+        return ConflictDiff.rideFields(mine: conflict.mine, theirs: conflict.theirs, names: names, yes: tr("conflicts_yes"), no: tr("conflicts_no"))
+    }
+
+    /// Nazwa pola w tabeli porównania.
+    static func fieldLabel(_ field: String, of type: RecordType) -> String {
+        ConflictDiff.isRideRecord(type) && field == "horseId" ? tr("field_label_horse") : field
     }
 }
 
@@ -123,13 +152,15 @@ struct ConflictDetailView: View {
     @State private var message: String?
     @State private var confirmRestore: Int?
     @State private var working = false
+    /// `id` → nazwa konia i pozycji słownika (porównanie rekordów jazd).
+    @State private var names: [String: String] = [:]
 
     var body: some View {
         let conflict = environment.queue.openConflicts.first { $0.id == conflictId }
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.beforeSection) {
                 if let conflict {
-                    Text(ConflictTexts.title(conflict)).font(.title3.weight(.semibold))
+                    Text(ConflictTexts.title(conflict, summary: ConflictTexts.summary(conflict, in: environment.queue))).font(.title3.weight(.semibold))
                     Text(LocalizedStringKey(ConflictTexts.kindKey(conflict.kind))).font(.subheadline).foregroundStyle(HorselyColor.onSurfaceVariant)
                     if let message { InfoCard(tone: .warning) { Text(message).font(.subheadline) } }
                     comparison(conflict)
@@ -156,6 +187,7 @@ struct ConflictDetailView: View {
         .background(HorselyColor.background)
         .navigationTitle(tr("conflicts_detail_title"))
         .navigationBarTitleDisplayMode(.inline)
+        .task(id: environment.dataRevision) { await loadNames() }
         .alert(tr("conflicts_restore_title"), isPresented: Binding(get: { confirmRestore != nil }, set: { if !$0 { confirmRestore = nil } })) {
             Button(tr("conflicts_restore_yes")) {
                 confirmRestore = nil
@@ -167,8 +199,15 @@ struct ConflictDetailView: View {
         }
     }
 
+    private func loadNames() async {
+        let items = (try? await environment.entries.allDictionaryItems()) ?? []
+        var index = Dictionary(items.map { ($0.id, $0.value) }, uniquingKeysWith: { first, _ in first })
+        for horse in environment.horseDirectory.horses { index[horse.id] = horse.name }
+        names = index
+    }
+
     private func comparison(_ conflict: Conflict) -> some View {
-        let rows = ConflictDiff.fields(mine: conflict.mine, theirs: conflict.theirs)
+        let rows = ConflictTexts.rows(conflict, names: names)
         return VStack(spacing: 0) {
             HStack {
                 Text("conflicts_column_field").frame(maxWidth: .infinity, alignment: .leading)
@@ -179,10 +218,11 @@ struct ConflictDetailView: View {
             .foregroundStyle(HorselyColor.onSurfaceVariant)
             .padding(.vertical, Spacing.between)
             ForEach(rows, id: \.field) { row in
+                let label = ConflictTexts.fieldLabel(row.field, of: conflict.recordType)
                 HStack(alignment: .top) {
                     HStack(spacing: 4) {
                         if row.differs { HIcon(name: "warning", size: 14).foregroundStyle(HorselyColor.warning) }
-                        Text(row.field)
+                        Text(label)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Text(conflict.mine == nil ? tr("conflicts_deleted_mine") : (row.mine ?? "—")).frame(maxWidth: .infinity, alignment: .leading)
@@ -193,7 +233,7 @@ struct ConflictDetailView: View {
                 .padding(.horizontal, 4)
                 .background(row.differs ? HorselyColor.warningContainer : Color.clear)
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel(row.differs ? "\(row.field), \(tr("conflicts_difference"))" : row.field)
+                .accessibilityLabel(row.differs ? "\(label), \(tr("conflicts_difference"))" : label)
             }
         }
     }
