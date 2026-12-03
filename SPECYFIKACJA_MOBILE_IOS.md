@@ -1967,7 +1967,7 @@ Reguły i teksty jak w Androidzie 3.0.2; różnice:
   zawsze, w trybie online tylko dopóki operacje czekają w kolejce bez żadnej próby wysłania. Po usunięciu online (wysłanym) i po usunięciu
   niewysłanego jeszcze nagrania, którego nie da się odtworzyć, przycisku nie ma. Android nie ma tu „Cofnij”.
 - **Trasa, której brakowało**, jest wczytywana ponownie, gdy pojawi się w telefonie, choć samo nagranie się nie zmieniło.
-- **Przycinanie**: po zmianie nagrania suwaki wracają do zera; odmowa programu zostawia ekran przycinania otwarty z komunikatem.
+- **Przycinanie**: po zmianie nagrania suwaki ekranu przycinania wracają do zera.
 - **Tabela chodów** przy dużym tekście zmienia się w osobne bloki dla każdego chodu; każdy wiersz to jeden element VoiceOver.
 - **Wykres wysokości i prędkości**: Swift Charts (`LineMark`), linia przerywana tam, gdzie brakuje danych.
 - **„Mapa” i „Udostępnij trasę (GPX)”** pojawiają się dopiero z ekranem mapy i eksportem GPX.

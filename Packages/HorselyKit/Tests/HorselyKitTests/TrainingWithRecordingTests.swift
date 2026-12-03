@@ -205,6 +205,8 @@ struct TrainingWithRecordingTests {
         #expect(view.recording.pointCount == 3)
     }
 
+    /// Jak w Androidzie (`OutboxProcessor.sendNow`): operacja z rekordem w telefonie, którą program odrzucił, zostaje w kolejce do poprawy,
+    /// a zapis liczy się jako czekający.
     @Test func aChangeTheProgramRejectsKeepsTheRouteAndWaitsInTheQueue() async throws {
         let setup = try makeSetup()
         try await seedSyncedRecording(setup)
@@ -212,13 +214,11 @@ struct TrainingWithRecordingTests {
 
         let status = try await setup.repository.save(recordingId: "r1", recording: try sample(), track: shortTrack(4))
 
-        guard case let .rejected(problem) = status else {
-            Issue.record("oczekiwano odrzucenia, jest \(status)")
-            return
-        }
-        #expect(problem.firstMessage == "Za krótka trasa.")
+        #expect(status == .queued)
         #expect(try await storedTrack(setup, "r1") == shortTrack(4))
-        #expect(try await operations(setup).count == 1)
+        let queue = try await operations(setup)
+        #expect(queue.map(\.state) == [.needsFix])
+        #expect(queue.first?.problem?.firstMessage == "Za krótka trasa.")
     }
 
     @Test func standaloneRecalculationKeepsTheRouteAndRaisesTheVersion() async throws {
