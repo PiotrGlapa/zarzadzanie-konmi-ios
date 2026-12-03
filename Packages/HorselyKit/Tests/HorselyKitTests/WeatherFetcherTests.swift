@@ -222,7 +222,8 @@ struct WeatherFetcherTests {
         #expect(query(url, "longitude") == "21.01")
         #expect(query(url, "start_date") == "2026-11-15")
         #expect(url.host() == "api.open-meteo.com")
-        #expect(try await setup.store.track(recordingId: id)?.data == ZkTrack.encode(WeatherData.track), "trasa zostaje nietknięta")
+        let encoded = try ZkTrack.encode(WeatherData.track)
+        #expect(try await setup.store.track(recordingId: id)?.data == encoded, "trasa zostaje nietknięta")
         #expect(setup.program.requests.isEmpty)
     }
 

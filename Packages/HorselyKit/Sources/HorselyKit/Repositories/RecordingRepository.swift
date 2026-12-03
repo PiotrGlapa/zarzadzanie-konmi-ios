@@ -226,11 +226,10 @@ public final class RecordingRepository: Sendable {
 
     /// Nagrania poza koszem czekające na pogodę (status `Pending`), od najstarszej jazdy.
     public func pendingWeather() async throws -> [Recording] {
-        try await store.read { access in
-            try access.query(.trainingRecording)
-                .compactMap { row in row.isDeleted ? nil : try row.record(as: LocalTrainingRecording.self)?.recording }
-                .filter { $0.weatherStatus == .pending }
-                .sorted { ($0.startedAt, $0.id) < ($1.startedAt, $1.id) }
+        try await store.read { access -> [Recording] in
+            let recordings = try access.query(.trainingRecording).compactMap { try $0.record(as: LocalTrainingRecording.self)?.recording }
+            let pending = recordings.filter { $0.weatherStatus == .pending }
+            return pending.sorted { ($0.startedAt, $0.id) < ($1.startedAt, $1.id) }
         }
     }
 
@@ -251,7 +250,8 @@ public final class RecordingRepository: Sendable {
             else { return (.changed, []) }
             if !standalone, row.syncState == .conflict || row.syncState == .projected { return (.blocked, []) }
             let updated = old.recording.withWeather(status, values)
-            return (.saved, try Self.overwrite(access, row: row, old: old, with: updated, trackData: track.data, standalone: standalone, now: moment))
+            let operationIds = try Self.overwrite(access, row: row, old: old, with: updated, trackData: track.data, standalone: standalone, now: moment)
+            return (.saved, operationIds)
         }
         _ = await send(result.1)
         return result.0

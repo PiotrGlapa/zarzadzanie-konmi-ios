@@ -213,7 +213,7 @@ import Testing
         #expect(text(fetched.weatherFeelsLikeC) == "2.8")
         #expect(fetched.weatherCode == 2)
         #expect(fetched.weatherHumidityPct == 77)
-        #expect(fetched.distanceM == base.distanceM, "pozostałe pola bez zmian")
+        #expect(fetched.distanceMeters == base.distanceMeters, "pozostałe pola bez zmian")
 
         let failed = fetched.withWeather(.failed, nil)
         #expect(failed.weatherStatus == .failed)
