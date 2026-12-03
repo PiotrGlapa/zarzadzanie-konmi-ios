@@ -86,7 +86,7 @@ final class RideDetailModel {
     /// Nagranie treningu; `nil` — trening bez nagrania (sekcji nie ma).
     private(set) var recording: RecordingView?
     private(set) var track = RideTrackState.loading
-    /// Progi chodów konia różnią się od użytych w nagraniu (STA-05).
+    /// Progi chodów konia są znane i różnią się od użytych w nagraniu (STA-05).
     private(set) var recalculateOffered = false
     /// Trwa zmiana nagrania — przyciski sekcji są nieaktywne.
     private(set) var busy = false
@@ -100,7 +100,7 @@ final class RideDetailModel {
     private(set) var result: RideRecordingResult?
 
     @ObservationIgnored private let recordings: RecordingRepository
-    @ObservationIgnored private let parameters: @Sendable (_ horseId: String) async -> EffectiveRideParameters
+    @ObservationIgnored private let parameters: @Sendable (_ horseId: String) async -> EffectiveRideParameters?
     @ObservationIgnored private var currentParameters: EffectiveRideParameters?
     @ObservationIgnored private(set) var trackKey: TrackKey?
     @ObservationIgnored private var hadTrack = false
@@ -109,7 +109,7 @@ final class RideDetailModel {
 
     init(
         trainingId: String, horseId: String, recordings: RecordingRepository,
-        parameters: @escaping @Sendable (_ horseId: String) async -> EffectiveRideParameters
+        parameters: @escaping @Sendable (_ horseId: String) async -> EffectiveRideParameters?
     ) {
         self.trainingId = trainingId
         self.horseId = horseId
@@ -134,7 +134,11 @@ final class RideDetailModel {
         guard mine == generation else { return }
         currentParameters = current
         recording = fresh
-        recalculateOffered = fresh?.recording.thresholdsDiffer(current: current.thresholds) ?? false
+        if let current, let fresh {
+            recalculateOffered = fresh.recording.thresholdsDiffer(current: current.thresholds)
+        } else {
+            recalculateOffered = false
+        }
         if fresh == nil {
             closeTrim()
             confirmingDelete = false
@@ -196,7 +200,9 @@ final class RideDetailModel {
     }
 
     /// „Przelicz z obecnymi ustawieniami konia” (STA-05): chody i statystyki liczone na nowo z bieżącymi progami i wagami, trasa bez zmian.
+    /// Nieznane ustawienia konia (`nil`, Android `currentParams == null`) — nic nie robi.
     func recalculate() async {
+        guard currentParameters != nil else { return }
         await change(.recalculate) { view, track, current in
             guard let current else { return nil }
             return (try view.recording.recalculated(track: track, params: current), track)
@@ -272,10 +278,12 @@ final class RideDetailModel {
         await reload()
     }
 
-    /// „Cofnij” po usunięciu; gdy usunięcie zdążyło wyjść do programu, repozytorium odmawia i nic się nie zmienia.
+    /// „Cofnij” po usunięciu; gdy usunięcie zdążyło wyjść do programu, repozytorium odmawia, nic się nie zmienia, a użytkownik dostaje
+    /// komunikat.
     func undoDelete(_ deletion: RecordingDeletion) async {
         do {
-            _ = try await recordings.undoDelete(deletion)
+            let undone = try await recordings.undoDelete(deletion)
+            if !undone { finish(.delete, .failed(tr("error_invalid_state"))) }
         } catch {
             finish(.delete, .failed(Self.message(error)))
         }

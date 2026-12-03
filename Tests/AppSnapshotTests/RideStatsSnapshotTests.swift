@@ -254,10 +254,11 @@ final class RideDetailModelTests: XCTestCase {
     private struct Boom: Error {}
 
     private func detail(
-        _ environment: AppEnvironment, _ seeded: (horseId: String, trainingId: String), params: EffectiveRideParameters = RideDetailFixtures.params
+        _ environment: AppEnvironment, _ seeded: (horseId: String, trainingId: String), params: EffectiveRideParameters? = RideDetailFixtures.params,
+        recordings: RecordingRepository? = nil
     ) async -> RideDetailModel {
         let model = RideDetailModel(
-            trainingId: seeded.trainingId, horseId: seeded.horseId, recordings: environment.recordings, parameters: { _ in params }
+            trainingId: seeded.trainingId, horseId: seeded.horseId, recordings: recordings ?? environment.recordings, parameters: { _ in params }
         )
         await model.reload()
         await model.waitForTrack()
@@ -299,6 +300,61 @@ final class RideDetailModelTests: XCTestCase {
         XCTAssertGreaterThan(after.version, before.version)
         XCTAssertEqual(different.track.track?.points.count, before.pointCount, "trasa bez zmian")
         XCTAssertFalse(different.busy)
+    }
+
+    /// Dopóki ustawienia konia są nieznane (do Taska 26), przeliczenia nie ma: ani oferty, ani zapisu — wartości wbudowane nie udają
+    /// ustawień konia i nie nadpisują statystyk (STA-05; Android `currentParams == null`).
+    func testUnknownHorseSettingsOfferNothingAndRecalculationSavesNothing() async throws {
+        let env = makeEnvironment(mode: .standalone, variant: .light)
+        let seeded = try await RideDetailFixtures.seedTraining(env)
+        // Nagranie z progami innymi niż wbudowane — jak z programu, gdzie koń ma własny profil.
+        let ride = RideDetailFixtures.ride(seconds: 900)
+        var recording = ride.toRecording(source: FinishedRide.source(appVersion: "test"))
+        recording.gaitThresholdsUsed = RideDetailFixtures.changedParams.thresholds
+        try await env.recordings.create(trainingId: seeded.trainingId, recording: recording, track: ride.track)
+        let before = try await stored(env, seeded.trainingId)
+        let wired = await env.currentHorseParameters(seeded.horseId)
+        XCTAssertNil(wired, "aplikacja nie zna jeszcze ustawień konia")
+
+        let model = await detail(env, seeded, params: wired)
+
+        XCTAssertNotNil(model.track.track)
+        XCTAssertFalse(model.recalculateOffered)
+        await model.recalculate()
+        XCTAssertNil(model.result)
+        XCTAssertFalse(model.busy)
+        let after = try await stored(env, seeded.trainingId)
+        XCTAssertEqual(after, before, "nic nie zapisano")
+    }
+
+    /// „Cofnij” po tym, jak usunięcie zdążyło wyjść do programu: nagranie nie wraca, a użytkownik dostaje komunikat.
+    func testRefusedUndoIsReported() async throws {
+        let (env, seeded) = try await recorded()
+        let view = try await env.recordings.byTraining(seeded.trainingId)
+        let synced = LocalTrainingRecording(
+            recording: try XCTUnwrap(view?.recording), horseId: seeded.horseId, trainingDate: LocalDate(year: 2026, month: 10, day: 1)!
+        )
+        try await env.store.upsert([try StoredRecord.of(synced, syncState: .synced)])
+        // Tryb online bez wysyłania: usunięcie czeka w kolejce, więc „Cofnij” jest oferowane.
+        let online = RecordingRepository(store: env.store, mode: { .online }, dates: env.dates)
+        let model = await detail(env, seeded, recordings: online)
+
+        model.requestDelete()
+        await model.confirmDelete()
+        let deletion = try XCTUnwrap(model.result?.deletion)
+        // Operacja znika z kolejki przed dotknięciem „Cofnij” — jak po wysłaniu w tle.
+        let operationIds = try XCTUnwrap(deletion.result.saved?.operationIds)
+        XCTAssertFalse(operationIds.isEmpty)
+        for id in operationIds { _ = await env.outbox.cancel(id) }
+        model.consumeResult()
+
+        await model.undoDelete(deletion)
+
+        XCTAssertEqual(model.result?.action, .delete)
+        XCTAssertEqual(model.result?.outcome, .failed(tr("error_invalid_state")))
+        XCTAssertEqual(model.result?.message, "Ta czynność nie jest już możliwa — stan wpisu w programie się zmienił.")
+        XCTAssertNil(model.result?.deletion)
+        XCTAssertNil(model.recording)
     }
 
     func testDeleteAsksMovesToTrashAndCanBeUndone() async throws {

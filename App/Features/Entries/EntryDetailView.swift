@@ -84,7 +84,7 @@ struct EntryDetailView: View {
         }
         if ride?.trainingId != training.id || ride?.horseId != training.horseId {
             ride = RideDetailModel(
-                trainingId: training.id, horseId: training.horseId, recordings: environment.recordings, parameters: environment.rideParameters
+                trainingId: training.id, horseId: training.horseId, recordings: environment.recordings, parameters: environment.currentHorseParameters
             )
         }
         await ride?.reload()

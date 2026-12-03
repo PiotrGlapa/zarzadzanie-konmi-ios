@@ -1965,7 +1965,10 @@ Reguły i teksty jak w Androidzie 3.0.2; różnice:
 
 - **„Cofnij” po „Usuń nagranie”** (NAG-24) jest tylko wtedy, gdy repozytorium może jeszcze cofnąć usunięcie: w trybie samodzielnym
   zawsze, w trybie online tylko dopóki operacje czekają w kolejce bez żadnej próby wysłania. Po usunięciu online (wysłanym) i po usunięciu
-  niewysłanego jeszcze nagrania, którego nie da się odtworzyć, przycisku nie ma. Android nie ma tu „Cofnij”.
+  niewysłanego jeszcze nagrania, którego nie da się odtworzyć, przycisku nie ma. Gdy usunięcie zdąży wyjść do programu przed
+  dotknięciem „Cofnij”, pojawia się komunikat, że czynność nie jest już możliwa. Android nie ma tu „Cofnij”.
+- **„Przelicz z obecnymi ustawieniami konia”** (STA-05) tylko wtedy, gdy ustawienia konia są znane; wartości wbudowane ich nie
+  zastępują (do wprowadzenia ustawień jazd i profilu konia przeliczenia nie ma).
 - **Trasa, której brakowało**, jest wczytywana ponownie, gdy pojawi się w telefonie, choć samo nagranie się nie zmieniło.
 - **Przycinanie**: po zmianie nagrania suwaki ekranu przycinania wracają do zera.
 - **Tabela chodów** przy dużym tekście zmienia się w osobne bloki dla każdego chodu; każdy wiersz to jeden element VoiceOver.
