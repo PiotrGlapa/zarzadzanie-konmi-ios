@@ -243,6 +243,7 @@ final class AppEnvironment {
         let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "3.0.0"
         self.trainings = TrainingRepository(entries: entries, ride: RideSaveDeps(
             attachments: attachments, mediaURL: { rideMedia.url(for: $0) }, releaseMedia: { rideMedia.delete($0) },
+            keptDirectory: rideMedia.root.appendingPathComponent(RideMediaKeeper.keptDirectoryName, isDirectory: true),
             scheduleVideoPreparation: { await videoHook.run() }, appVersion: appVersion,
             log: { log.log(RideRecordingController.logCategory, $0) }
         ))

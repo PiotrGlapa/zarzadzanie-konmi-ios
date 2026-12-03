@@ -36,28 +36,50 @@ public struct RideMediaKeeper: Sendable {
 
     /// Zapisuje pliki do galerii; te, których się nie dało, przenosi do `kept`. Oryginały zapisane w galerii zostają na miejscu — usuwa je
     /// dopiero odrzucenie sesji (gdy odrzucenie się nie uda, jazda zostaje kompletna). Zwraca liczbę plików zachowanych w aplikacji.
-    public func keep(_ media: [RideMedia]) async -> Int {
+    /// Rzuca, gdy któregoś pliku nie da się zachować ani w galerii, ani w `kept` — odrzucenie musi się wtedy przerwać (sesja zostaje).
+    /// Pliki przeniesione wcześniej zostają w `kept` (przy ponowieniu ich już nie ma pod adresem sesji, więc są pomijane).
+    public func keep(_ media: [RideMedia]) async throws -> Int {
         var kept = 0
         for item in media {
             guard let url = mediaURL(item.uri), FileManager.default.fileExists(atPath: url.path) else { continue }
             if await gallery.save(file: url, contentType: item.contentType) { continue }
             do {
-                try FileManager.default.createDirectory(at: keptDirectory, withIntermediateDirectories: true)
-                let target = keptDirectory.appendingPathComponent(url.lastPathComponent, isDirectory: false)
-                try? FileManager.default.removeItem(at: target)
-                try FileManager.default.moveItem(at: url, to: target)
+                try keepInApp(url)
                 kept += 1
             } catch {
-                log("Odrzucenie jazdy: nie zachowano pliku w aplikacji (\(String(describing: type(of: error))))")
+                log("Odrzucenie jazdy: nie zachowano pliku ani w galerii, ani w aplikacji (\(String(describing: type(of: error)))) — odrzucenie przerwane")
+                throw error
             }
         }
         if kept > 0 { log("Odrzucenie jazdy: \(kept) plik(i) bez zgody na galerię zostały w aplikacji") }
         return kept
     }
+
+    /// Kopia pliku w katalogu `directory` (`kept`; bez nadpisywania: przy kolizji nazwy — nowa nazwa). Oryginał zostaje — usuwa go ten,
+    /// kto zwalnia pliki jazdy (zapis jazdy zachowuje tak plik pominięty przez zasady plików).
+    static func copy(_ url: URL, into directory: URL) throws -> URL {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let target = uniqueTarget(for: url, in: directory)
+        try FileManager.default.copyItem(at: url, to: target)
+        return target
+    }
+
+    private func keepInApp(_ url: URL) throws {
+        try FileManager.default.createDirectory(at: keptDirectory, withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: url, to: Self.uniqueTarget(for: url, in: keptDirectory))
+    }
+
+    /// Plik o tej nazwie w `kept` (np. z innej jazdy albo z przerwanego wcześniej odrzucenia) nigdy nie jest nadpisywany.
+    private static func uniqueTarget(for url: URL, in directory: URL) -> URL {
+        let target = directory.appendingPathComponent(url.lastPathComponent, isDirectory: false)
+        guard FileManager.default.fileExists(atPath: target.path) else { return target }
+        return directory.appendingPathComponent("\(UUID().uuidString.lowercased())-\(url.lastPathComponent)", isDirectory: false)
+    }
 }
 
 /// „Anuluj” → „Odrzuć nagranie” na ekranie zakończenia: pliki z jazdy do galerii (albo `kept`), potem odrzucenie sesji (`RideRecovery.discard`
-/// — działa także dla uszkodzonego wiersza). Zwraca liczbę plików zachowanych w aplikacji (komunikat `ride_discard_kept_failed`).
+/// — działa także dla uszkodzonego wiersza). Zwraca liczbę plików zachowanych w aplikacji (komunikat `ride_discard_kept_failed`). Gdy listy
+/// plików nie da się odczytać albo któregoś pliku nie da się zachować, rzuca PRZED odrzuceniem — sesja i pliki zostają.
 public struct RideDiscard: Sendable {
     private let store: RideSessionStore
     private let keeper: RideMediaKeeper
@@ -70,8 +92,9 @@ public struct RideDiscard: Sendable {
     }
 
     public func run(sessionId: String) async throws -> Int {
-        let media = (try? await store.mediaFiles(sessionId: sessionId)) ?? []
-        let kept = await keeper.keep(media)
+        // Bez listy plików nie da się ich zachować — odrzucenie (które usuwa pliki) się przerywa.
+        let media = try await store.mediaFiles(sessionId: sessionId)
+        let kept = try await keeper.keep(media)
         try await discard(sessionId)
         return kept
     }

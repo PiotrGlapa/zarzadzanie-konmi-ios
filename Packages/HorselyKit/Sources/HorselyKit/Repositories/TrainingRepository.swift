@@ -25,6 +25,7 @@ public struct RideSaveDeps: Sendable {
     let attachments: AttachmentStore
     let mediaURL: @Sendable (String) -> URL?
     let releaseMedia: @Sendable ([String]) -> Void
+    let keptDirectory: URL
     let scheduleVideoPreparation: @Sendable () async -> Void
     let appVersion: String
     let log: @Sendable (String) -> Void
@@ -33,27 +34,31 @@ public struct RideSaveDeps: Sendable {
 
     /// - Parameters:
     ///   - mediaURL: plik zdjęcia lub filmu z jazdy wskazany adresem z sesji (`nil` — adres obcy)
-    ///   - releaseMedia: usuwa prywatne pliki jazdy po zatwierdzonym zapisie (kopie są już załącznikami)
+    ///   - releaseMedia: usuwa prywatne pliki jazdy po zatwierdzonym zapisie (kopie są już załącznikami albo leżą w `keptDirectory`)
+    ///   - keptDirectory: `ride-media/kept/` — tu trafia kopia pliku z jazdy odrzuconego przez zasady plików (nie staje się załącznikiem)
     ///   - scheduleVideoPreparation: przygotowanie filmów z kolejki — wołane dopiero PO zatwierdzeniu transakcji (Review Focus #4)
     ///   - log: dziennik diagnostyczny — bez współrzędnych i nazwy konia
     public init(
         attachments: AttachmentStore, mediaURL: @escaping @Sendable (String) -> URL?, releaseMedia: @escaping @Sendable ([String]) -> Void,
-        scheduleVideoPreparation: @escaping @Sendable () async -> Void, appVersion: String, log: @escaping @Sendable (String) -> Void = { _ in }
+        keptDirectory: URL, scheduleVideoPreparation: @escaping @Sendable () async -> Void, appVersion: String,
+        log: @escaping @Sendable (String) -> Void = { _ in }
     ) {
         self.init(
-            attachments: attachments, mediaURL: mediaURL, releaseMedia: releaseMedia, scheduleVideoPreparation: scheduleVideoPreparation,
+            attachments: attachments, mediaURL: mediaURL, releaseMedia: releaseMedia, keptDirectory: keptDirectory,
+            scheduleVideoPreparation: scheduleVideoPreparation,
             appVersion: appVersion, log: log, beforeCommit: { _ in }
         )
     }
 
     init(
         attachments: AttachmentStore, mediaURL: @escaping @Sendable (String) -> URL?, releaseMedia: @escaping @Sendable ([String]) -> Void,
-        scheduleVideoPreparation: @escaping @Sendable () async -> Void, appVersion: String, log: @escaping @Sendable (String) -> Void,
-        beforeCommit: @escaping @Sendable (RecordAccess) throws -> Void
+        keptDirectory: URL, scheduleVideoPreparation: @escaping @Sendable () async -> Void, appVersion: String,
+        log: @escaping @Sendable (String) -> Void, beforeCommit: @escaping @Sendable (RecordAccess) throws -> Void
     ) {
         self.attachments = attachments
         self.mediaURL = mediaURL
         self.releaseMedia = releaseMedia
+        self.keptDirectory = keptDirectory
         self.scheduleVideoPreparation = scheduleVideoPreparation
         self.appVersion = appVersion
         self.log = log
@@ -97,15 +102,18 @@ public final class TrainingRepository: Sendable {
     /// zależne od treningu) → załączniki z plików jazdy (`CreateAttachment` z `ownerType` `Training`, czasem i miejscem; zależne od
     /// treningu) → usunięcie sesji. Pliki są kopiowane i przygotowywane przed transakcją; gdy transakcja się nie uda, kopie znikają, a sesja
     /// i jej pliki zostają nietknięte (można zapisać ponownie albo odrzucić). Dopiero po zatwierdzeniu: usunięcie prywatnych plików jazdy
-    /// i zaplanowanie przygotowania filmów (operacje `held` już istnieją). Plik, którego nie ma albo którego program nie przyjmie, jest
-    /// pomijany (wpis w dzienniku). Tryb samodzielny: rekordy `Local`, bez kolejki.
+    /// i zaplanowanie przygotowania filmów (operacje `held` już istnieją). Plik, którego już nie ma, jest pomijany; plik trwale odrzucony
+    /// przez zasady plików (typ, rozmiar) też — jak w Androidzie — ale jego oryginał zostaje skopiowany do `ride-media/kept/` (Android go
+    /// usuwa). Każdy inny błąd przygotowania pliku (kopiowanie, brak miejsca, przerwanie) przerywa zapis: nic nie jest usuwane.
+    /// Tryb samodzielny: rekordy `Local`, bez kolejki.
     /// - Throws: `RecordingWriteError.rejected` — reguły odrzuciły trening albo nagranie (np. mniej niż 2 punkty); `RideSaveError`.
     public func saveWithRecording(_ input: TrainingInput, ride finished: FinishedRide) async throws -> RideSaved {
         guard let deps = ride else { throw RideSaveError.unavailable }
         let recording = finished.toRecording(source: FinishedRide.source(appVersion: deps.appVersion))
         let (data, prepared) = try RecordingRepository.prepare(recording, finished.track)
         let online = entries.mode() == .online
-        let staged = await stage(finished.media, deps: deps, online: online)
+        let stagedMedia = try await stage(finished.media, deps: deps, online: online)
+        let staged = stagedMedia.files
         let entryDates = entries.dates
         let sessionId = finished.sessionId
         let recordingId = UUID().uuidString.lowercased()
@@ -139,7 +147,7 @@ public final class TrainingRepository: Sendable {
                 )
             }
         } catch {
-            for file in staged { deps.attachments.discard(file) }
+            stagedMedia.cleanUp(deps)
             deps.log("Zapis jazdy nie powiódł się (\(String(describing: type(of: error))))")
             throw error
         }
@@ -149,24 +157,52 @@ public final class TrainingRepository: Sendable {
         return saved
     }
 
-    /// Kopie plików jazdy przygotowane do zapisu. Brakujący plik albo plik odrzucony przez zasady plików jest pomijany — trening i trasa są
-    /// ważniejsze niż pojedyncze zdjęcie.
-    private func stage(_ media: [RideMedia], deps: RideSaveDeps, online: Bool) async -> [AttachmentStore.StagedAttachment] {
-        var staged: [AttachmentStore.StagedAttachment] = []
-        for item in media {
-            guard let url = deps.mediaURL(item.uri), FileManager.default.fileExists(atPath: url.path) else {
-                deps.log("Zapis jazdy: brak pliku z jazdy — pominięty")
-                continue
-            }
-            do {
-                let file = try await deps.attachments.prepare(fileAt: url, fileName: url.lastPathComponent, mimeType: item.contentType)
+    /// Pliki jazdy przygotowane do zapisu: kopie dla załączników i kopie w `kept/` plików odrzuconych przez zasady plików.
+    private struct StagedRideMedia {
+        var files: [AttachmentStore.StagedAttachment] = []
+        var keptCopies: [URL] = []
+
+        /// Nieudany zapis: kopie znikają, oryginały jazdy zostają nietknięte.
+        func cleanUp(_ deps: RideSaveDeps) {
+            for file in files { deps.attachments.discard(file) }
+            for copy in keptCopies { try? FileManager.default.removeItem(at: copy) }
+        }
+    }
+
+    /// Kopie plików jazdy przygotowane do zapisu. Brakujący plik jest pomijany; plik odrzucony przez zasady plików (`AttachmentError.rejected`
+    /// — trwale, ponowienie nic nie zmieni) też, ale z kopią oryginału w `kept/`. Każdy inny błąd przerywa zapis (to, co już przygotowano,
+    /// znika), żeby po zatwierdzeniu nie usunąć oryginału pliku, który nie stał się załącznikiem.
+    private func stage(_ media: [RideMedia], deps: RideSaveDeps, online: Bool) async throws -> StagedRideMedia {
+        var staged = StagedRideMedia()
+        do {
+            for item in media {
+                try Task.checkCancellation()
+                guard let url = deps.mediaURL(item.uri), FileManager.default.fileExists(atPath: url.path) else {
+                    deps.log("Zapis jazdy: brak pliku z jazdy — pominięty")
+                    continue
+                }
+                let file: ImportedFile
+                do {
+                    file = try await deps.attachments.prepare(fileAt: url, fileName: url.lastPathComponent, mimeType: item.contentType)
+                } catch AttachmentError.rejected(_) {
+                    staged.keptCopies.append(try RideMediaKeeper.copy(url, into: deps.keptDirectory))
+                    deps.log("Zapis jazdy: plik z jazdy odrzucony przez zasady plików — pominięty, oryginał zachowany w aplikacji")
+                    continue
+                }
                 let pending = PendingAttachment(
                     file: file, capturedAt: item.capturedAt, latitude: Self.decimal(item.latitude), longitude: Self.decimal(item.longitude)
                 ).forOwner(.training)
-                staged.append(try await deps.attachments.stage(pending, online: online))
-            } catch {
-                deps.log("Zapis jazdy: plik z jazdy pominięty (\(String(describing: type(of: error))))")
+                do {
+                    staged.files.append(try await deps.attachments.stage(pending, online: online))
+                } catch {
+                    deps.attachments.discard(file)
+                    throw error
+                }
             }
+        } catch {
+            staged.cleanUp(deps)
+            deps.log("Zapis jazdy: nie przygotowano pliku z jazdy (\(String(describing: type(of: error)))) — zapis przerwany, jazda zostaje")
+            throw error
         }
         return staged
     }
