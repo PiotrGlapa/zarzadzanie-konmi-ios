@@ -17,6 +17,8 @@ final class EntryFormModel {
     var warnings: [String: [String]] = [:]
     var failure: String?
     var isSaving = false
+    /// Formularz zablokowany przez ekran nad nim (Task 21: trwa odrzucanie jazdy) — „Zapisz” nic nie robi.
+    var isLocked = false
     var showMore = false
 
     private(set) var dictionaries: [LocalDictionaryItem] = []
@@ -269,7 +271,7 @@ final class EntryFormModel {
     /// Zapisuje wpis. Zwraca zapis (z możliwością cofnięcia) albo `nil`, gdy reguły odrzuciły treść — wtedy `errors` / `failure`
     /// opisują powód, a dane w formularzu zostają.
     func save(using environment: AppEnvironment) async -> EntrySaved? {
-        guard !isSaving else { return nil }
+        guard !isSaving, !isLocked else { return nil }
         isSaving = true
         errors = [:]
         warnings = [:]

@@ -52,15 +52,15 @@ struct EntryFormView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button(tr(ride != nil ? "common_cancel" : "common_close")) { close() }.disabled(ride != nil && model.isSaving)
+                        Button(tr(ride != nil ? "common_cancel" : "common_close")) { close() }.disabled(ride != nil && (model.isSaving || model.isLocked))
                             .accessibilityIdentifier("entry-form-close")
                     }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(tr("common_save")) { save(proxy) }.disabled(model.isSaving).accessibilityIdentifier("entry-form-save-nav")
+                        Button(tr("common_save")) { save(proxy) }.disabled(model.isSaving || model.isLocked).accessibilityIdentifier("entry-form-save-nav")
                     }
                 }
                 .safeAreaInset(edge: .bottom) {
-                    FormSaveBar(isSaving: model.isSaving) { save(proxy) }
+                    FormSaveBar(isSaving: model.isSaving || model.isLocked) { save(proxy) }
                         .accessibilityIdentifier("entry-form-save")
                 }
                 .confirmationDialog(tr("common_discard_title"), isPresented: $confirmingDiscard, titleVisibility: .visible) {

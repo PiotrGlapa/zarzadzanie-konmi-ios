@@ -70,9 +70,13 @@ final class RideFinishModel {
 
     let sessionId: String
     @ObservationIgnored private let ports: any RideFinishPorts
-    /// Formularz zapisuje jazdę: odrzucenie jest wtedy zablokowane.
-    @ObservationIgnored private(set) var saving = false
-    @ObservationIgnored private var discarding = false
+    /// Formularz zapisuje jazdę: odrzucenie jest wtedy zablokowane (sygnał z widoku albo stan formularza — ten jest od razu, sygnał z
+    /// `onChange` przychodzi z opóźnieniem).
+    @ObservationIgnored private var savingSignal = false
+    var saving: Bool { savingSignal || form?.isSaving == true }
+    /// Trwa odrzucanie jazdy (galeria, `kept/`, usunięcie sesji): zapis jest wtedy zablokowany — zapis i odrzucenie wykluczają się w obie
+    /// strony, bo oba czytają i usuwają te same pliki jazdy.
+    private(set) var discarding = false
 
     init(sessionId: String, ports: any RideFinishPorts) {
         self.sessionId = sessionId
@@ -86,8 +90,10 @@ final class RideFinishModel {
         return defaults
     }
 
-    /// Wczytuje jazdę (także ponownie po błędzie).
+    /// Wczytuje jazdę (także ponownie po błędzie). Gdy formularz już jest, nic nie robi: widok może ponowić `.task` (np. po zamknięciu
+    /// przycinania na pełnym ekranie), a nowy formularz zgubiłby przycięcie i wpisane pola.
     func load() async {
+        guard form == nil else { return }
         phase = .loading
         do {
             let ride = try await ports.finish(sessionId: sessionId)
@@ -112,11 +118,12 @@ final class RideFinishModel {
 
     /// „Odrzuć — za krótkie nagranie”: odrzucenie od razu — to właśnie zaproponowała aplikacja.
     func discardShortRide() async {
+        guard !saving else { return }
         await discard()
     }
 
     func setSaving(_ saving: Bool) {
-        self.saving = saving
+        savingSignal = saving
     }
 
     /// „Anuluj” (NAG-22): najpierw pytanie, bo trasy nie da się odzyskać; podczas zapisu — nic.
@@ -138,15 +145,17 @@ final class RideFinishModel {
     private func discard() async {
         guard !discarding else { return }
         discarding = true
-        defer { discarding = false }
+        form?.isLocked = true
         do {
             let kept = try await ports.discard(sessionId: sessionId)
             shortDialog = false
             exit = .discarded(kept: kept)
         } catch {
-            // Nie udało się usunąć — ekran zostaje, użytkownik może spróbować jeszcze raz.
+            // Nie udało się zachować plików albo usunąć jazdy — ekran zostaje, użytkownik może spróbować jeszcze raz.
             message = tr(RideRecovery.discardFailedKey)
+            form?.isLocked = false
         }
+        discarding = false
     }
 
     func openTrim() {
