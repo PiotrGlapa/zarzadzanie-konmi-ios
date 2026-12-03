@@ -34,25 +34,30 @@ public struct RideMediaKeeper: Sendable {
         self.log = log
     }
 
-    /// Zapisuje pliki do galerii; te, których się nie dało, przenosi do `kept`. Oryginały zapisane w galerii zostają na miejscu — usuwa je
-    /// dopiero odrzucenie sesji (gdy odrzucenie się nie uda, jazda zostaje kompletna). Zwraca liczbę plików zachowanych w aplikacji.
-    /// Rzuca, gdy któregoś pliku nie da się zachować ani w galerii, ani w `kept` — odrzucenie musi się wtedy przerwać (sesja zostaje).
-    /// Pliki przeniesione wcześniej zostają w `kept` (przy ponowieniu ich już nie ma pod adresem sesji, więc są pomijane).
-    public func keep(_ media: [RideMedia]) async throws -> Int {
-        var kept = 0
+    /// Zapisuje pliki do galerii; tych, których się nie dało, KOPIE kładzie w `kept`. Oryginały zostają pod adresami sesji — usuwa je
+    /// dopiero udane odrzucenie sesji, więc przerwane „Anuluj” (błąd, zabicie procesu) nie zostawia sesji wskazującej na brakujące pliki
+    /// (późniejszy „Zapisz” dostaje komplet). Zwraca kopie w `kept`. Rzuca, gdy któregoś pliku nie da się zachować ani w galerii, ani
+    /// w `kept` — wtedy usuwa już zrobione kopie, a odrzucenie musi się przerwać (sesja i pliki zostają).
+    public func keep(_ media: [RideMedia]) async throws -> [URL] {
+        var copies: [URL] = []
         for item in media {
             guard let url = mediaURL(item.uri), FileManager.default.fileExists(atPath: url.path) else { continue }
             if await gallery.save(file: url, contentType: item.contentType) { continue }
             do {
-                try keepInApp(url)
-                kept += 1
+                copies.append(try Self.copy(url, into: keptDirectory))
             } catch {
+                Self.remove(copies)
                 log("Odrzucenie jazdy: nie zachowano pliku ani w galerii, ani w aplikacji (\(String(describing: type(of: error)))) — odrzucenie przerwane")
                 throw error
             }
         }
-        if kept > 0 { log("Odrzucenie jazdy: \(kept) plik(i) bez zgody na galerię zostały w aplikacji") }
-        return kept
+        if !copies.isEmpty { log("Odrzucenie jazdy: \(copies.count) plik(i) bez zgody na galerię zostały w aplikacji") }
+        return copies
+    }
+
+    /// Usuwa kopie w `kept` po przerwanym odrzuceniu (oryginały są nadal w sesji).
+    static func remove(_ copies: [URL]) {
+        for copy in copies { try? FileManager.default.removeItem(at: copy) }
     }
 
     /// Kopia pliku w katalogu `directory` (`kept`; bez nadpisywania: przy kolizji nazwy — nowa nazwa). Oryginał zostaje — usuwa go ten,
@@ -62,11 +67,6 @@ public struct RideMediaKeeper: Sendable {
         let target = uniqueTarget(for: url, in: directory)
         try FileManager.default.copyItem(at: url, to: target)
         return target
-    }
-
-    private func keepInApp(_ url: URL) throws {
-        try FileManager.default.createDirectory(at: keptDirectory, withIntermediateDirectories: true)
-        try FileManager.default.moveItem(at: url, to: Self.uniqueTarget(for: url, in: keptDirectory))
     }
 
     /// Plik o tej nazwie w `kept` (np. z innej jazdy albo z przerwanego wcześniej odrzucenia) nigdy nie jest nadpisywany.
@@ -79,7 +79,8 @@ public struct RideMediaKeeper: Sendable {
 
 /// „Anuluj” → „Odrzuć nagranie” na ekranie zakończenia: pliki z jazdy do galerii (albo `kept`), potem odrzucenie sesji (`RideRecovery.discard`
 /// — działa także dla uszkodzonego wiersza). Zwraca liczbę plików zachowanych w aplikacji (komunikat `ride_discard_kept_failed`). Gdy listy
-/// plików nie da się odczytać albo któregoś pliku nie da się zachować, rzuca PRZED odrzuceniem — sesja i pliki zostają.
+/// plików nie da się odczytać albo któregoś pliku nie da się zachować, rzuca PRZED odrzuceniem — sesja i pliki zostają; gdy samo odrzucenie
+/// sesji się nie uda, kopie w `kept` znikają (oryginały są w sesji), więc licznik odpowiada stanowi po udanym odrzuceniu.
 public struct RideDiscard: Sendable {
     private let store: RideSessionStore
     private let keeper: RideMediaKeeper
@@ -94,8 +95,14 @@ public struct RideDiscard: Sendable {
     public func run(sessionId: String) async throws -> Int {
         // Bez listy plików nie da się ich zachować — odrzucenie (które usuwa pliki) się przerywa.
         let media = try await store.mediaFiles(sessionId: sessionId)
-        let kept = try await keeper.keep(media)
-        try await discard(sessionId)
-        return kept
+        let copies = try await keeper.keep(media)
+        do {
+            try await discard(sessionId)
+        } catch {
+            // Sesja i oryginały zostają — kopie byłyby dublami po późniejszym zapisie albo ponownym „Anuluj”.
+            RideMediaKeeper.remove(copies)
+            throw error
+        }
+        return copies.count
     }
 }
