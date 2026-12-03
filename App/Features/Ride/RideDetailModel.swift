@@ -100,6 +100,8 @@ final class RideDetailModel {
     private(set) var showingMap = false
     /// Ostatni wynik do pokazania w komunikacie (`consumeResult`).
     private(set) var result: RideRecordingResult?
+    /// Plik GPX w otwartym arkuszu „Udostępnij”; `nil` — arkusz zamknięty.
+    private(set) var gpxShare: ExportedFile?
 
     @ObservationIgnored private let recordings: RecordingRepository
     @ObservationIgnored private let parameters: @Sendable (_ horseId: String) async -> EffectiveRideParameters?
@@ -108,15 +110,18 @@ final class RideDetailModel {
     @ObservationIgnored private var hadTrack = false
     @ObservationIgnored private var trackTask: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
+    @ObservationIgnored private let exporter: GpxExporter
+    @ObservationIgnored private var preparingGpx = false
 
     init(
         trainingId: String, horseId: String, recordings: RecordingRepository,
-        parameters: @escaping @Sendable (_ horseId: String) async -> EffectiveRideParameters?
+        parameters: @escaping @Sendable (_ horseId: String) async -> EffectiveRideParameters?, exporter: GpxExporter = GpxExporter()
     ) {
         self.trainingId = trainingId
         self.horseId = horseId
         self.recordings = recordings
         self.parameters = parameters
+        self.exporter = exporter
     }
 
     // MARK: Odczyt
@@ -185,6 +190,34 @@ final class RideDetailModel {
 
     func closeMap() {
         showingMap = false
+    }
+
+    // MARK: Udostępnianie GPX
+
+    /// „Udostępnij trasę (GPX)” (MAP-06): trasa z wczytanego stanu albo z repozytorium, plik w katalogu eksportów i arkusz „Udostępnij”
+    /// (`gpxShare`). Zwraca komunikat, gdy trasa jest niedostępna albo pliku nie udało się zapisać; inaczej `nil`.
+    func shareGpx(_ info: RideGpxInfo) async -> String? {
+        guard let view = recording, !preparingGpx, gpxShare == nil else { return nil }
+        preparingGpx = true
+        defer { preparingGpx = false }
+        var route = track.track
+        if route == nil { route = await recordings.track(view.recording.id) }
+        guard let route else { return tr("ride_stats_track_unavailable") }
+        do {
+            let file = try await exporter.prepare(info, track: route, segments: view.recording.segments)
+            gpxShare = ExportedFile(url: file)
+            return nil
+        } catch {
+            // Bez wpisu w dzienniku: opis błędu pliku niesie nazwę z nazwą konia.
+            return tr("ride_stats_share_gpx_failed")
+        }
+    }
+
+    /// Arkusz „Udostępnij” zamknięty: plik tymczasowy z trasą znika.
+    func finishGpxShare() {
+        guard let file = gpxShare else { return }
+        gpxShare = nil
+        exporter.discard(file.url)
     }
 
     // MARK: Przycinanie i przeliczanie

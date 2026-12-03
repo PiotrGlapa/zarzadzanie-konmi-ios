@@ -1,4 +1,5 @@
 import HorselyCore
+import HorselyKit
 import SwiftUI
 import UIKit
 
@@ -164,8 +165,8 @@ struct ReportExportMenu: View {
 
     private func export(pdf: Bool) {
         guard let table else { return }
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("horsely-export", isDirectory: true)
-        try? FileManager.default.removeItem(at: directory)
+        let directory = ExportDirectory.url
+        ExportDirectory.clear()
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let url = directory.appendingPathComponent(fileName + (pdf ? ".pdf" : ".csv"))
         let data: Data

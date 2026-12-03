@@ -1984,8 +1984,15 @@ Reguły i teksty jak w Androidzie 3.0.2; różnice:
 - **Przycinanie**: po zmianie nagrania suwaki ekranu przycinania wracają do zera.
 - **Tabela chodów** przy dużym tekście zmienia się w osobne bloki dla każdego chodu; każdy wiersz to jeden element VoiceOver.
 - **Wykres wysokości i prędkości**: Swift Charts (`LineMark`), linia przerywana tam, gdzie brakuje danych.
-- **„Udostępnij trasę (GPX)”** pojawia się dopiero z eksportem GPX. „Mapa” działa także bez trasy w telefonie — ekran mapy sam ją
-  wczytuje albo pokazuje „Trasa niedostępna” (tak samo przy pustej trasie).
+- **„Udostępnij trasę (GPX)”** (MAP-06): tylko w szczegółach treningu, jak w Androidzie (mapa jazdy nie ma udostępniania); treść
+  pliku i jego nazwa są identyczne z Androidem. Różnice: arkusz „Udostępnij” to `UIActivityViewController` (nie `ShareLink` —
+  otwiera się po jednym dotknięciu, gdy plik jest gotowy, i pozwala go potem usunąć), nagłówek „Udostępnij trasę”; plik znika po
+  zamknięciu arkusza (po rezygnacji z wybranej czynności arkusz i plik zostają), a katalog eksportów (wspólny z raportami CSV/PDF)
+  czyści start aplikacji. Typ `application/gpx+xml` daje zadeklarowany w `Info.plist` typ `com.topografix.gpx`. Nazwa pliku, którą
+  Android uciąłby w połowie znaku spoza podstawowej płaszczyzny Unicode, na iOS kończy się przed tym znakiem. Przy największych
+  czcionkach „Mapa” i „Udostępnij trasę (GPX)” stoją jeden pod drugim.
+- „Mapa” działa także bez trasy w telefonie — ekran mapy sam ją wczytuje albo pokazuje „Trasa niedostępna” (tak samo przy pustej
+  trasie).
 - **Blokada konia i daty** (NAG-25) obejmuje także formularz zapisu zakończonej jazdy; zablokowana data nie ma przycisku czyszczenia.
 - **Lista treningów**: ikona trasy i dystans w dziale „Treningi” i na karcie konia; oś czasu nie zawiera treningów.
 

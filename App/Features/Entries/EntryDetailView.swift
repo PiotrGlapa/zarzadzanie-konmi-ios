@@ -117,8 +117,8 @@ struct EntryDetailView: View {
                 ForEach(Array(FormSpec.sections(for: kind).enumerated()), id: \.offset) { _, section in
                     sectionView(section, kind: kind, draft: draft, record: record)
                 }
-                if let ride {
-                    TrainingRideSection(model: ride) { banner = $0 }.id(ObjectIdentifier(ride))
+                if let ride, let training = record as? LocalTraining {
+                    TrainingRideSection(model: ride, gpx: gpxInfo(training)) { banner = $0 }.id(ObjectIdentifier(ride))
                 }
                 if let owner = Self.attachmentOwner(record, mode: environment.workMode, capabilities: environment.capabilities) {
                     AttachmentsSection(owner: owner).padding(.top, Spacing.beforeSection)
@@ -204,6 +204,14 @@ struct EntryDetailView: View {
             .accessibilityIdentifier("entry-delete")
         }
         .padding(.top, Spacing.beforeSection)
+    }
+
+    /// Koń, rodzaj i data treningu dla pliku GPX; nieznana nazwa to identyfikator, jak w Androidzie (`EntryLookups`).
+    private func gpxInfo(_ training: LocalTraining) -> RideGpxInfo {
+        RideGpxInfo(
+            horse: horseName(training.horseId) ?? training.horseId, trainingType: item(training.trainingTypeId) ?? training.trainingTypeId,
+            date: training.trainingDate
+        )
     }
 
     // MARK: Sekcje

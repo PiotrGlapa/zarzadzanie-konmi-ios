@@ -13,6 +13,8 @@ struct HorselyApp: App {
     private let notificationDelegate: NotificationDelegate
 
     init() {
+        // Kopie robocze eksportu (raporty, trasy GPX ze współrzędnymi) z poprzedniego uruchomienia (Android `clearExports`).
+        ExportDirectory.clear()
         let environment = AppEnvironment.live()
         #if DEBUG
         // Testy UI: szybka akcja ikony podana jako argument (`-UITestShortcut <typ>`).

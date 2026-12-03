@@ -255,10 +255,11 @@ final class RideDetailModelTests: XCTestCase {
 
     private func detail(
         _ environment: AppEnvironment, _ seeded: (horseId: String, trainingId: String), params: EffectiveRideParameters? = RideDetailFixtures.params,
-        recordings: RecordingRepository? = nil
+        recordings: RecordingRepository? = nil, exporter: GpxExporter = GpxExporter()
     ) async -> RideDetailModel {
         let model = RideDetailModel(
-            trainingId: seeded.trainingId, horseId: seeded.horseId, recordings: recordings ?? environment.recordings, parameters: { _ in params }
+            trainingId: seeded.trainingId, horseId: seeded.horseId, recordings: recordings ?? environment.recordings, parameters: { _ in params },
+            exporter: exporter
         )
         await model.reload()
         await model.waitForTrack()
@@ -325,6 +326,81 @@ final class RideDetailModelTests: XCTestCase {
         XCTAssertFalse(model.busy)
         let after = try await stored(env, seeded.trainingId)
         XCTAssertEqual(after, before, "nic nie zapisano")
+    }
+
+    // MARK: „Udostępnij trasę (GPX)” (Task 24 = Android `GpxShareTest.kt`)
+
+    private let gpxInfo = RideGpxInfo(horse: "Grom", trainingType: "Ujeżdżenie", date: LocalDate(year: 2026, month: 10, day: 1)!)
+
+    private func temporaryExporter() -> GpxExporter {
+        GpxExporter(directory: FileManager.default.temporaryDirectory.appendingPathComponent("horsely-gpx-\(UUID().uuidString)", isDirectory: true))
+    }
+
+    func testSharingBuildsAGpxFileFromTheStoredRoute() async throws {
+        let (env, seeded) = try await recorded()
+        let exporter = temporaryExporter()
+        defer { ExportDirectory.clear(exporter.directory) }
+        let model = await detail(env, seeded, exporter: exporter)
+        let recording = try XCTUnwrap(model.recording?.recording)
+
+        let problem = await model.shareGpx(gpxInfo)
+
+        XCTAssertNil(problem)
+        let file = try XCTUnwrap(model.gpxShare?.url)
+        XCTAssertEqual(file.lastPathComponent, "Grom_2026-10-01_Ujeżdżenie.gpx")
+        XCTAssertEqual(file.deletingLastPathComponent().lastPathComponent, exporter.directory.lastPathComponent, "plik tymczasowy w katalogu eksportów")
+        let xml = try String(contentsOf: file, encoding: .utf8)
+        XCTAssertEqual(xml.components(separatedBy: "<trkpt ").count - 1, recording.pointCount, "każdy punkt trasy trafia do pliku")
+        XCTAssertTrue(xml.contains("<name>Grom · Ujeżdżenie · 2026-10-01</name>"))
+        XCTAssertTrue(xml.contains("<zk:gait>"))
+
+        model.finishGpxShare()
+
+        XCTAssertNil(model.gpxShare)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), "po zamknięciu arkusza plik z trasą znika")
+    }
+
+    func testUnreadableRouteGivesRouteUnavailableAndNoFile() async throws {
+        let (env, seeded) = try await recorded()
+        let view = try await env.recordings.byTraining(seeded.trainingId)
+        let recordingId = try XCTUnwrap(view?.recording.id)
+        try await env.store.putTrack(StoredTrack(recordingId: recordingId, version: 1, format: ZkTrack.format, data: Data([1, 2, 3])))
+        let exporter = temporaryExporter()
+        defer { ExportDirectory.clear(exporter.directory) }
+        let model = await detail(env, seeded, exporter: exporter)
+
+        let problem = await model.shareGpx(gpxInfo)
+
+        XCTAssertEqual(problem, tr("ride_stats_track_unavailable"))
+        XCTAssertNil(model.gpxShare)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: exporter.directory.path), "bez trasy nie powstaje plik")
+    }
+
+    func testFailureWhileWritingTheGpxIsReported() async throws {
+        let (env, seeded) = try await recorded()
+        let exporter = temporaryExporter()
+        defer { ExportDirectory.clear(exporter.directory) }
+        // Zamiast katalogu leży zwykły plik — zapis nie ma gdzie powstać.
+        try Data().write(to: exporter.directory)
+        let model = await detail(env, seeded, exporter: exporter)
+
+        let problem = await model.shareGpx(gpxInfo)
+
+        XCTAssertEqual(problem, "Nie udało się przygotować pliku GPX. Spróbuj jeszcze raz.")
+        XCTAssertNil(model.gpxShare)
+    }
+
+    func testTheShareSheetClosesAfterAnActionOrAPlainDismissalAndNamesTheFile() {
+        XCTAssertTrue(GpxShareSheet.closes(activityChosen: true, completed: true))
+        XCTAssertTrue(GpxShareSheet.closes(activityChosen: false, completed: false))
+        XCTAssertFalse(GpxShareSheet.closes(activityChosen: true, completed: false), "porzucona czynność — arkusz i plik zostają")
+
+        let file = URL(fileURLWithPath: "/tmp/Grom_2026-10-01_Teren.gpx")
+        let item = GpxShareItem(file: file)
+        let controller = UIActivityViewController(activityItems: [item], applicationActivities: nil)
+        XCTAssertEqual(item.activityViewController(controller, itemForActivityType: nil) as? URL, file)
+        XCTAssertEqual(item.activityViewController(controller, subjectForActivityType: nil), "Grom_2026-10-01_Teren")
+        XCTAssertEqual(item.activityViewControllerLinkMetadata(controller)?.title, "Udostępnij trasę")
     }
 
     /// „Cofnij” po tym, jak usunięcie zdążyło wyjść do programu: nagranie nie wraca, a użytkownik dostaje komunikat.
@@ -582,7 +658,7 @@ final class TrainingsRideStatsSnapshotTests: XCTestCase {
         }
         return RideStatsSection(
             view: RecordingView(recording: recording, hasTrack: true, pendingUpload: false), track: track ?? .ready(route),
-            recalculateOffered: true, actions: RideStatsActions(onMap: {})
+            recalculateOffered: true, actions: RideStatsActions(onMap: {}, onShareGpx: {})
         )
     }
 

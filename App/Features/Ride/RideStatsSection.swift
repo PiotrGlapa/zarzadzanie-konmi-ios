@@ -6,8 +6,8 @@ import SwiftUI
 // Sekcja „Statystyki jazdy” szczegółów treningu z nagraniem (Task 22 = Android 3.0.2 `RideStatsSection.kt`, STA-05, STA-06): ślad w kolorach
 // chodów, przycięcie, pogoda, kafle, pasek i tabela chodów, wykres wysokości i prędkości w czasie oraz przyciski.
 
-/// Działania sekcji. `onMap` (mapa jazdy na pełnym ekranie) i `onShareGpx` (udostępnianie GPX — Task 24): przycisk pojawia się tylko, gdy
-/// odpowiednie wywołanie jest podane (`nil` — cel jeszcze nie istnieje).
+/// Działania sekcji. `onMap` (mapa jazdy na pełnym ekranie) i `onShareGpx` („Udostępnij trasę (GPX)”, MAP-06): przycisk pojawia się
+/// tylko, gdy odpowiednie wywołanie jest podane.
 struct RideStatsActions {
     var onMap: (() -> Void)?
     var onShareGpx: (() -> Void)?
@@ -235,9 +235,11 @@ struct RideStatsSection: View {
             note(tr("ride_stats_recalculate_hint"))
             button("ride_stats_recalculate", id: "ride-stats-recalculate", enabled: state.recalculateEnabled, action: actions.onRecalculate)
         }
-        // „Mapa” i „Udostępnij trasę (GPX)” (Task 24) — przyciski pojawiają się po podaniu wywołań w `RideStatsActions`.
+        // „Mapa” i „Udostępnij trasę (GPX)” obok siebie jak w Androidzie; przy największych czcionkach jeden pod drugim, żeby napisy nie
+        // łamały się w środku słowa.
         if state.showsMap || state.showsShareGpx {
-            HStack(spacing: 12) {
+            let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
+            layout {
                 if let open = actions.onMap { button("ride_stats_map", id: "ride-stats-map", enabled: true, action: open) }
                 if let share = actions.onShareGpx { button("ride_stats_share_gpx", id: "ride-stats-gpx", enabled: state.shareGpxEnabled, action: share) }
             }
@@ -484,6 +486,8 @@ struct TrainingRouteLabel: View {
 struct TrainingRideSection: View {
     @Environment(AppEnvironment.self) private var environment
     let model: RideDetailModel
+    /// Opis treningu dla pliku GPX.
+    let gpx: RideGpxInfo
     let onMessage: (BannerMessage) -> Void
 
     var body: some View {
@@ -492,14 +496,19 @@ struct TrainingRideSection: View {
                 RideStatsSection(
                     view: view, track: model.track, recalculateOffered: model.recalculateOffered,
                     actions: RideStatsActions(
-                        onMap: { model.openMap() }, onTrim: { model.openTrim() }, onDelete: { model.requestDelete() },
-                        onRecalculate: { Task { await model.recalculate() } }
+                        onMap: { model.openMap() }, onShareGpx: { shareGpx() }, onTrim: { model.openTrim() },
+                        onDelete: { model.requestDelete() }, onRecalculate: { Task { await model.recalculate() } }
                     ),
                     busy: model.busy
                 )
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .sheet(item: Binding(get: { model.gpxShare }, set: { if $0 == nil { model.finishGpxShare() } })) { file in
+            GpxShareSheet(file: file.url) { model.finishGpxShare() }
+                .presentationDetents([.medium, .large])
+                .ignoresSafeArea()
+        }
         .alert(tr("ride_stats_delete_title"), isPresented: Binding(get: { model.confirmingDelete }, set: { if !$0 { model.cancelDelete() } })) {
             Button(tr("ride_stats_delete"), role: .destructive) { Task { await model.confirmDelete() } }
             Button(tr("ride_stats_delete_cancel"), role: .cancel) {}
@@ -515,6 +524,14 @@ struct TrainingRideSection: View {
                 .tint(HorselyColor.primary)
         }
         .onChange(of: model.result?.id) { _, _ in show() }
+    }
+
+    private func shareGpx() {
+        let model = self.model
+        let info = gpx
+        Task {
+            if let problem = await model.shareGpx(info) { onMessage(BannerMessage(text: problem)) }
+        }
     }
 
     private func show() {

@@ -1,6 +1,7 @@
 import Foundation
 import HorselyCore
 import HorselyKit
+import UniformTypeIdentifiers
 import XCTest
 @testable import Horsely
 
@@ -75,6 +76,11 @@ final class InfoPlistPolicyTests: XCTestCase {
         XCTAssertEqual(extensionInfo["NSExtensionPointIdentifier"] as? String, "com.apple.widgetkit-extension")
         XCTAssertFalse(widget.keys.contains { $0.localizedCaseInsensitiveContains("firebase") })
         XCTAssertNil(widget["UIBackgroundModes"])
+    }
+
+    /// Trasa jazdy wychodzi jako plik `application/gpx+xml` (Task 24, MAP-06; Android `ACTION_SEND` z tym typem).
+    func testGpxFilesHaveTheAndroidMimeType() {
+        XCTAssertEqual(UTType(filenameExtension: GpxWriter.fileExtension)?.preferredMIMEType, GpxWriter.mimeType)
     }
 
     func testArbitraryLoadsAreNotAllowed() {
