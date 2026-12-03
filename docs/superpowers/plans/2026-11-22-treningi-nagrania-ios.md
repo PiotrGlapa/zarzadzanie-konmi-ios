@@ -432,9 +432,9 @@
 - Create: `HorselyCore/Reports/{RideAnalysis,RideAnalysisCalculator,RideAnalysisCsv}.swift`, `Resources/golden/ride-analysis/` (kopia 1:1 z Androida 3.0.2 z README — te same pliki co serwer)
 - Test: `HorselyCore/Tests/HorselyCoreTests/RideAnalysisGoldenTests.swift`
 
-- [ ] **Step 1:** Skopiuj wzorce; `RideAnalysisGoldenTests` parametryzowany po pięciu katalogach (JSON pole po polu w kolejności, `podstawowy` — CSV bajt w bajt: UTF-8 z BOM, `;`, `\r\n`, przecinek dziesiętny), 10 rozstrzygnięć z README jako osobne asercje tam, gdzie wzorce ich nie pokrywają.
-- [ ] **Step 2:** Push → CI FAIL. **Step 3:** Implementacja (polska kolejność nazw — istniejące porównanie z `LocalReports`) → PASS.
-- [ ] **Step 4: Commit** — `feat(reports): raport Analiza jazd w telefonie, zgodny z wzorcami`
+- [x] **Step 1:** Skopiuj wzorce; `RideAnalysisGoldenTests` parametryzowany po pięciu katalogach (JSON pole po polu w kolejności, `podstawowy` — CSV bajt w bajt: UTF-8 z BOM, `;`, `\r\n`, przecinek dziesiętny), 10 rozstrzygnięć z README jako osobne asercje tam, gdzie wzorce ich nie pokrywają.
+- [x] **Step 2:** Push → CI FAIL. **Step 3:** Implementacja (polska kolejność nazw — istniejące porównanie z `LocalReports`) → PASS.
+- [x] **Step 4: Commit** — `feat(reports): raport Analiza jazd w telefonie, zgodny z wzorcami`
 
 ### Task 29: Raport w aplikacji = [PLAN-A] Task 28
 
