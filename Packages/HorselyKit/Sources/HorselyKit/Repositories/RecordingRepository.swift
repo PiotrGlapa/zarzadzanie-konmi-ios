@@ -37,6 +37,16 @@ public enum RecordingSendStatus: Sendable, Equatable {
     case rejected(ApiProblem)
 }
 
+/// Los wyniku pobierania pogody (`RecordingRepository.saveWeather`).
+enum WeatherSaveOutcome: Sendable, Equatable {
+    /// Zapisany (w trybie online — z próbą wysłania do programu).
+    case saved
+    /// Nagrania już nie ma, nie czeka na pogodę albo zmienił się czas jazdy (przycięcie) — wynik dotyczy czegoś innego.
+    case changed
+    /// Rekord w konflikcie albo przewidywany — nie wolno go teraz zmieniać; zostaje `Pending`.
+    case blocked
+}
+
 /// Usunięcie nagrania: wynik reguł, los wysłania i to, czego trzeba do „Cofnij” (`RecordingRepository.undoDelete`).
 public struct RecordingDeletion: Sendable {
     public let result: EntryResult
@@ -146,9 +156,10 @@ public final class RecordingRepository: Sendable {
         return applied.operationIds
     }
 
-    /// Zastąpienie nagrania w całości (przycięcie trasy, przeliczone statystyki, uzupełniona pogoda): `track` zastępuje trasę,
+    /// Zastąpienie nagrania w całości (przycięcie trasy, przeliczone statystyki): `track` zastępuje trasę,
     /// `recording` niesie nowe statystyki. Online: wiersz zostaje z wersją z serwera i wersją bazową, operacja `PutRecording` z `If-Match`
-    /// wersji bazowej; tryb samodzielny: wyższa wersja.
+    /// wersji bazowej; tryb samodzielny: wyższa wersja. Pogody, która nadeszła po odczycie nagrania przez wywołującego, zapis nie cofa
+    /// do „czeka” (status `Pending` w `recording` nie zastępuje wyniku z magazynu).
     /// - Returns: operacje kolejki tego zapisu (puste w trybie samodzielnym).
     @discardableResult
     public func replace(recordingId: String, recording: Recording, track: Track) async throws -> [String] {
@@ -169,36 +180,81 @@ public final class RecordingRepository: Sendable {
         let operationIds = try await store.write { access -> [String] in
             let row = try Self.recordingRow(access, recordingId, standalone: standalone)
             guard let old = try row.record(as: LocalTrainingRecording.self) else { throw RecordingWriteError.rejected(.notFound(what: "TrainingRecording", id: recordingId)) }
-            let base = old.recording
             var updated = prepared
-            updated.id = recordingId
-            updated.trainingId = base.trainingId
-            updated.createdAt = base.createdAt
-            updated.updatedAt = moment
-            updated.trackData = nil
-            if standalone {
-                updated.version = row.version + 1
-                var record = old
-                record.recording = updated
-                try access.upsert([try StoredRecord.of(record, syncState: .local, dateKey: row.dateKey)])
-                try access.putTrack(StoredTrack(recordingId: recordingId, version: updated.version, format: updated.trackFormat, data: data))
-                return []
-            }
-            let baseVersion = row.syncState.isUnsent ? row.baseVersion : (row.syncState == .synced ? row.version : nil)
-            updated.version = base.version
-            var record = old
-            record.recording = updated
-            try access.upsert([try StoredRecord.of(record, syncState: .pending, baseVersion: baseVersion, dateKey: row.dateKey)])
-            try access.putTrack(StoredTrack(recordingId: recordingId, version: base.version, format: updated.trackFormat, data: data))
-            let operation = try Self.operation(
-                access, updated, horseId: old.horseId, trainingDate: old.trainingDate, baseVersion: baseVersion, now: moment,
-                dependsOn: try Self.creators(access, of: recordingId) + Self.creators(access, of: base.trainingId)
-            )
-            var applied = OnlineWrites.Applied()
-            try OnlineWrites.queue(operation, access: access, now: moment, into: &applied)
-            return applied.operationIds
+            if updated.weatherStatus == .pending, old.recording.weatherStatus != .pending { updated = updated.withWeather(of: old.recording) }
+            return try Self.overwrite(access, row: row, old: old, with: updated, trackData: data, standalone: standalone, now: moment)
         }
         return operationIds
+    }
+
+    /// Nowa treść i trasa istniejącego wiersza nagrania w otwartej transakcji (`replace`, `save`, pogoda). Zwraca operacje kolejki.
+    private static func overwrite(
+        _ access: RecordAccess, row: StoredRecord, old: LocalTrainingRecording, with recording: Recording, trackData: Data,
+        standalone: Bool, now moment: Date
+    ) throws -> [String] {
+        let base = old.recording
+        var updated = recording
+        updated.id = row.id
+        updated.trainingId = base.trainingId
+        updated.createdAt = base.createdAt
+        updated.updatedAt = moment
+        updated.trackData = nil
+        if standalone {
+            updated.version = row.version + 1
+            var record = old
+            record.recording = updated
+            try access.upsert([try StoredRecord.of(record, syncState: .local, dateKey: row.dateKey)])
+            try access.putTrack(StoredTrack(recordingId: row.id, version: updated.version, format: updated.trackFormat, data: trackData))
+            return []
+        }
+        let baseVersion = row.syncState.isUnsent ? row.baseVersion : (row.syncState == .synced ? row.version : nil)
+        updated.version = base.version
+        var record = old
+        record.recording = updated
+        try access.upsert([try StoredRecord.of(record, syncState: .pending, baseVersion: baseVersion, dateKey: row.dateKey)])
+        try access.putTrack(StoredTrack(recordingId: row.id, version: base.version, format: updated.trackFormat, data: trackData))
+        let operation = try Self.operation(
+            access, updated, horseId: old.horseId, trainingDate: old.trainingDate, baseVersion: baseVersion, now: moment,
+            dependsOn: try Self.creators(access, of: row.id) + Self.creators(access, of: base.trainingId)
+        )
+        var applied = OnlineWrites.Applied()
+        try OnlineWrites.queue(operation, access: access, now: moment, into: &applied)
+        return applied.operationIds
+    }
+
+    // MARK: Pogoda
+
+    /// Nagrania poza koszem czekające na pogodę (status `Pending`), od najstarszej jazdy.
+    public func pendingWeather() async throws -> [Recording] {
+        try await store.read { access in
+            try access.query(.trainingRecording)
+                .compactMap { row in row.isDeleted ? nil : try row.record(as: LocalTrainingRecording.self)?.recording }
+                .filter { $0.weatherStatus == .pending }
+                .sorted { ($0.startedAt, $0.id) < ($1.startedAt, $1.id) }
+        }
+    }
+
+    /// Wynik pobierania pogody dla nagrania `original` (stan z chwili wysłania żądania). Sprawdzenie i zapis idą w jednej transakcji,
+    /// więc usunięcie, przycięcie ani wysyłka w czasie pobierania nie giną: zapisywany jest tylko wynik dla nagrania, które nadal
+    /// istnieje (także pod nowym `id` z programu), nadal czeka na pogodę i ma ten sam czas jazdy. Zmieniane są wyłącznie pola pogody —
+    /// statystyki i trasa zostają z magazynu. W trybie online to zwykły zapis nagrania (kolejka) z próbą wysłania od razu.
+    func saveWeather(for original: Recording, status: WeatherStatus, values: WeatherValues?) async throws -> WeatherSaveOutcome {
+        let standalone = self.standalone
+        let moment = now()
+        let result = try await store.write { access -> (WeatherSaveOutcome, [String]) in
+            let id = try RecordReconciler.currentId(access, original.id)
+            guard let row = try access.get(.trainingRecording, id: id), !row.isDeleted,
+                  let old = try row.record(as: LocalTrainingRecording.self), old.recording.weatherStatus == .pending,
+                  InstantText.epochMillis(old.recording.startedAt) == InstantText.epochMillis(original.startedAt),
+                  InstantText.epochMillis(old.recording.endedAt) == InstantText.epochMillis(original.endedAt),
+                  let track = try access.track(recordingId: id)
+            else { return (.changed, []) }
+            if !standalone, row.syncState == .conflict || row.syncState == .projected { return (.blocked, []) }
+            let updated = old.recording.withWeather(status, values)
+            return (.saved, try Self.overwrite(access, row: row, old: old, with: updated, trackData: track.data, standalone: standalone, now: moment))
+        }
+        _ = await send(result.1)
+        return result.0
     }
 
     /// Usunięcie nagrania: online `DELETE` z wersją bazową (nagranie czekające w kolejce znika razem z operacją), w trybie samodzielnym
