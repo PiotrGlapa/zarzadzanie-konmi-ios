@@ -61,6 +61,8 @@ struct RootView: View {
             await environment.prepareStore()
             await environment.cleanUpStalePush()
             await environment.startOnline()
+            // Pogoda czekających jazd (Task 25), po przywróceniu przerwanych wysyłek.
+            await environment.startWeather()
             await environment.processSharedInbox()
             // Filmy, których przygotowanie przerwało zamknięcie aplikacji (decyzja A10).
             await environment.prepareVideos()
@@ -100,6 +102,7 @@ struct RootView: View {
                 Task { await environment.processSharedInbox() }
                 // Powrót na pierwszy plan ponawia miniatury zdjęć koni także wtedy, gdy odświeżenie nie jest jeszcze należne (FR-008).
                 Task { await environment.horseDirectory.retryMissingThumbnails() }
+                environment.requestWeather()
             }
             guard environment.workMode == .online else { return }
             switch phase {

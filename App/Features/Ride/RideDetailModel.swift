@@ -78,6 +78,17 @@ final class RideDetailModel {
             startedAt = recording.startedAt
             endedAt = recording.endedAt
         }
+
+        /// Klucz bez wersji. Sama nowa wersja (np. pogoda z Open-Meteo, odpowiedź programu po jej wysłaniu) to ta sama jazda: trasa nie
+        /// znika z ekranu na czas ponownego odczytu, a suwaki otwartego przycinania zostają.
+        var ride: Ride { Ride(recordingId: recordingId, pointCount: pointCount, startedAt: startedAt, endedAt: endedAt) }
+
+        struct Ride: Hashable {
+            let recordingId: String
+            let pointCount: Int
+            let startedAt: Date
+            let endedAt: Date
+        }
     }
 
     let trainingId: String
@@ -162,10 +173,11 @@ final class RideDetailModel {
     /// Dekodowanie trasy (do 5 MB) i ewentualne pobranie z programu — poza głównym wątkiem, w zadaniu należącym do modelu: zapis pobranej
     /// trasy zmienia licznik danych, więc zadanie widoku zostałoby w tym momencie przerwane.
     private func loadTrack(_ key: TrackKey?) {
+        let sameRide = key != nil && trackKey?.ride == key?.ride && track.track != nil
         trackKey = key
         trackTask?.cancel()
         trackTask = nil
-        track = .loading
+        if !sameRide { track = .loading }
         guard let key else { return }
         let recordings = self.recordings
         trackTask = Task { [weak self] in

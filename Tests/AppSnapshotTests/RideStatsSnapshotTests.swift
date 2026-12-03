@@ -328,6 +328,27 @@ final class RideDetailModelTests: XCTestCase {
         XCTAssertEqual(after, before, "nic nie zapisano")
     }
 
+    /// Pogoda zapisana w tle (Task 25) podnosi tylko wersję nagrania: trasa nie znika z ekranu (otwarte przycinanie zostaje), a klucz
+    /// suwaków się nie zmienia.
+    func testANewVersionOfTheSameRideKeepsTheRouteOnScreen() async throws {
+        let (env, seeded) = try await recorded()
+        let model = await detail(env, seeded)
+        let before = try XCTUnwrap(model.recording?.recording)
+        let route = try XCTUnwrap(model.track.track)
+        let key = RideDetailModel.TrackKey(before)
+
+        try await env.recordings.replace(recordingId: before.id, recording: before, track: route)
+        await model.reload()
+
+        XCTAssertNotNil(model.track.track, "trasa zostaje, zanim wczyta się ponownie")
+        let after = try XCTUnwrap(model.recording?.recording)
+        XCTAssertGreaterThan(after.version, before.version)
+        XCTAssertNotEqual(RideDetailModel.TrackKey(after), key)
+        XCTAssertEqual(RideDetailModel.TrackKey(after).ride, key.ride)
+        await model.waitForTrack()
+        XCTAssertEqual(model.track.track?.points.count, route.points.count)
+    }
+
     // MARK: „Udostępnij trasę (GPX)” (Task 24 = Android `GpxShareTest.kt`)
 
     private let gpxInfo = RideGpxInfo(horse: "Grom", trainingType: "Ujeżdżenie", date: LocalDate(year: 2026, month: 10, day: 1)!)

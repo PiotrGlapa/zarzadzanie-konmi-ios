@@ -556,8 +556,9 @@ struct RideTrimCover: View {
                     onApply: { start, end in Task { await model.applyTrim(cutStartSeconds: start, cutEndSeconds: end) } },
                     onBack: { model.closeTrim() }
                 )
-                // Po zmianie nagrania suwaki zaczynają od zera — drugie „Zastosuj” nie przytnie tego samego kawałka jeszcze raz.
-                .id(RideDetailModel.TrackKey(view.recording))
+                // Po zmianie jazdy (czasy, punkty) suwaki zaczynają od zera — drugie „Zastosuj” nie przytnie tego samego kawałka jeszcze raz.
+                // Sama nowa wersja nagrania (pogoda) ich nie zeruje.
+                .id(RideDetailModel.TrackKey(view.recording).ride)
                 .disabled(model.busy)
             } else {
                 Group {

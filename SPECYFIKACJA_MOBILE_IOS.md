@@ -1106,8 +1106,9 @@ Identyfikatory: `FR-M-<obszar>-<nr>`. Słowa MUST/SHOULD jak w RFC 2119.
 - **FR-NAG-03**: Statystyki jazdy (dystans, czas, chody, obciążenie) są wyliczane lokalnie tymi samymi regułami co Android
   3.0.2 (algorytm v1, zaokrąglanie HALF_UP „od zera” na `Decimal`, progi 1,5/7/15 km/h, wagi 1/2/3, podjazd 1 pkt/10 m,
   ostrzeżenie 30 %, ciężka jazda 60 pkt).
-- **FR-NAG-04**: Pogoda jest pobierana z Open‑Meteo (z zaokrąglonym położeniem do 0,01° i godziną startu) przy zakończeniu
-  jazdy; pobieranie jest możliwe w obu trybach pracy (online i samodzielny).
+- **FR-NAG-04**: Pogoda jest pobierana z Open‑Meteo (z zaokrąglonym położeniem do 0,01° i dniami jazdy; godzinę startu aplikacja
+  wybiera sama z odpowiedzi) po zapisie jazdy, a bez zasięgu — po jego odzyskaniu; pobieranie jest możliwe w obu trybach pracy
+  (online i samodzielny).
 - **FR-NAG-05**: Live Activity (ekran blokady, Dynamic Island) pokazuje nazwę konia, czas, dystans, chód i ostrzeżenie „Słaby
   sygnał GPS”; przyciski „Pauza / Wznów” i „Zakończ” działają przez `LiveActivityIntent`.
 - **FR-NAG-06**: Nagrywanie przeżywa wygaszenie ekranu i wyjście z aplikacji; po zamknięciu przez system wznawia się automatycznie,
@@ -1966,7 +1967,7 @@ Kryteria wersji 2.0.1: **SC-001** pliki wzorcowe programu 2.0.0 (słowniki, koń
 
 - Lokalizacja „Podczas używania” dozwolona TYLKO podczas nagrywania jazdy uruchomionego przez użytkownika.
 - Kafle Apple Maps są dozwolone (wyjątek od „brak usług zewnętrznych”).
-- Open‑Meteo z położeniem zaokrąglonym do 0,01° i godziną startu, z wyłącznikiem.
+- Open‑Meteo z położeniem zaokrąglonym do 0,01° i dniami jazdy, z wyłącznikiem.
 - Zdanie „NIE MOŻE prosić o lokalizację” zastąpione powyższymi wyjątkami.
 - Lista zgód z sekcji 9.2 powyżej (lokalizacja, mikrofon, dodawanie do galerii).
 
@@ -1981,7 +1982,8 @@ Reguły i teksty jak w Androidzie 3.0.2; różnice:
 - **„Przelicz z obecnymi ustawieniami konia”** (STA-05) tylko wtedy, gdy ustawienia konia są znane; wartości wbudowane ich nie
   zastępują (do wprowadzenia ustawień jazd i profilu konia przeliczenia nie ma).
 - **Trasa, której brakowało**, jest wczytywana ponownie, gdy pojawi się w telefonie, choć samo nagranie się nie zmieniło.
-- **Przycinanie**: po zmianie nagrania suwaki ekranu przycinania wracają do zera.
+- **Przycinanie**: po zmianie jazdy (czasy albo punkty) suwaki ekranu przycinania wracają do zera; sama nowa wersja nagrania (np.
+  pogoda zapisana w tle) ich nie zeruje i nie chowa trasy na czas ponownego odczytu.
 - **Tabela chodów** przy dużym tekście zmienia się w osobne bloki dla każdego chodu; każdy wiersz to jeden element VoiceOver.
 - **Wykres wysokości i prędkości**: Swift Charts (`LineMark`), linia przerywana tam, gdzie brakuje danych.
 - **„Udostępnij trasę (GPX)”** (MAP-06): tylko w szczegółach treningu, jak w Androidzie (mapa jazdy nie ma udostępniania); treść
@@ -1995,6 +1997,24 @@ Reguły i teksty jak w Androidzie 3.0.2; różnice:
   trasie).
 - **Blokada konia i daty** (NAG-25) obejmuje także formularz zapisu zakończonej jazdy; zablokowana data nie ma przycisku czyszczenia.
 - **Lista treningów**: ikona trasy i dystans w dziale „Treningi” i na karcie konia; oś czasu nie zawiera treningów.
+
+### 9.11 Pogoda jazd (Open‑Meteo)
+
+Adres żądania, wybór godzin, zaokrąglenia, statusy (`Pending`, `Fetched`, `Failed`, `Disabled`) i traktowanie błędów jak w
+Androidzie 3.0.2; współrzędne daje pierwszy punkt trasy. Różnice:
+
+- **Kiedy pobierana**: po zapisie jazdy (po próbie wysłania nagrania), po uruchomieniu aplikacji, po powrocie na pierwszy plan, po
+  odzyskaniu sieci, dopóki aplikacja żyje (`NWPathMonitor`), i przy odświeżeniu w tle (`BGAppRefreshTask`, w trybie samodzielnym
+  planowanym, gdy pogoda czeka na ponowienie). iOS nie gwarantuje pracy w tle po powrocie sieci jak WorkManager; ponowienia w coraz
+  większych odstępach (od 30 s, najwyżej 8) trwają tylko, dopóki żyje proces.
+- **Żądanie**: sesja efemeryczna bez ciasteczek, pamięci podręcznej i poświadczeń; `User-Agent: zarzadzanie-konmi`,
+  `Accept-Language: *` (bez listy języków telefonu); przekierowań aplikacja nie wykonuje (Android je wykonuje).
+- **Zapis wyniku**: sprawdzenie, czy nagranie nadal istnieje, czeka na pogodę i ma ten sam czas jazdy, oraz zapis idą w jednej
+  transakcji. Nagranie, które w czasie pobierania dostało `id` z programu, dostaje wynik od razu (Android — w następnym przebiegu).
+- **Zapis nagrania ze starego odczytu** (np. przycięcie z ekranu otwartego przed nadejściem pogody) nie cofa pobranej pogody do
+  „czeka”.
+- **Ustawienie „Pobieraj pogodę do jazd”** (domyślnie włączone) należy do telefonu i nie wraca do wartości domyślnej po
+  rozłączeniu z programem. Wyłączone — czekające jazdy dostają `Disabled` bez żadnego żądania do Open‑Meteo.
 
 ---
 

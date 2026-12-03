@@ -20,6 +20,8 @@ struct RideFinisherTests {
         let scheduled = Mutex<[[OutboxState]]>([])
         let released = Mutex<[String]>([])
         let log = Mutex<[String]>([])
+        /// Zlecenia pogody po zapisie (argument — operacja nagrania).
+        let weather = Mutex<[String?]>([])
     }
 
     /// Galeria zastępcza: odmowa albo zgoda; liczy próby.
@@ -73,9 +75,10 @@ struct RideFinisherTests {
         let calls: Calls
     }
 
-    /// `shortSide` — krótszy bok filmów z jazdy (2160 → film do zmniejszenia, operacja `held`); `beforeCommit` — błąd na końcu transakcji.
+    /// `shortSide` — krótszy bok filmów z jazdy (2160 → film do zmniejszenia, operacja `held`); `weather` — ustawienie „Pobieraj pogodę
+    /// do jazd”; `beforeCommit` — błąd na końcu transakcji.
     private func makeSetup(
-        mode: WorkMode = .online, shortSide: Int = 720, beforeCommit: @escaping @Sendable (RecordAccess) throws -> Void = { _ in }
+        mode: WorkMode = .online, shortSide: Int = 720, weather: Bool = true, beforeCommit: @escaping @Sendable (RecordAccess) throws -> Void = { _ in }
     ) throws -> Setup {
         let store = RecordStore(database: try AppDatabase.inMemory())
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("horsely-ride-\(UUID().uuidString)", isDirectory: true)
@@ -103,6 +106,8 @@ struct RideFinisherTests {
                 calls.scheduled.withLock { $0.append(states) }
             },
             appVersion: "3.0.0",
+            weatherEnabled: { weather },
+            scheduleWeather: { operation in calls.weather.withLock { $0.append(operation) } },
             log: { line in calls.log.withLock { $0.append(line) } },
             beforeCommit: beforeCommit
         )
@@ -268,6 +273,7 @@ struct RideFinisherTests {
         #expect(try await failing.store.count(.attachment) == 0)
         #expect(outboxFiles(failing).isEmpty, "bez osieroconych plików kolejki")
         #expect(failing.calls.scheduled.withLock { $0 }.isEmpty)
+        #expect(failing.calls.weather.withLock { $0 }.isEmpty)
         #expect(failing.calls.released.withLock { $0 }.isEmpty)
         let kept = try await failing.sessions.load(sessionId: id)
         #expect(kept.media.count == 1, "sesja i jej pliki zostają")
@@ -279,6 +285,49 @@ struct RideFinisherTests {
         let secondRide = try await RideFinisher(sessions: setup.sessions).finish(sessionId: second)
         try await setup.trainings.createWithRecording(input(secondRide), ride: secondRide)
         #expect(setup.calls.scheduled.withLock { $0 } == [[.held]], "planowanie po zatwierdzeniu — operacja held już jest w kolejce")
+    }
+
+    // MARK: Pogoda (Task 25)
+
+    private func savedWeatherStatus(_ setup: Setup) async throws -> WeatherStatus? {
+        try await setup.store.read { try $0.query(.trainingRecording) }.first?.record(as: LocalTrainingRecording.self)?.recording.weatherStatus
+    }
+
+    @Test func savedRideWaitsForWeatherAndSchedulesItAfterCommit() async throws {
+        let setup = try makeSetup()
+        try await seedHorseAndTypes(setup)
+        let id = try await seedRide(setup, seconds: 600)
+        let ride = try await RideFinisher(sessions: setup.sessions).finish(sessionId: id)
+
+        try await setup.trainings.createWithRecording(input(ride), ride: ride)
+
+        #expect(try await savedWeatherStatus(setup) == .pending)
+        let recordingOperation = try #require(try await operations(setup).first { $0.kind == .putRecording })
+        #expect(setup.calls.weather.withLock { $0 } == [recordingOperation.id], "najpierw wysyłka nagrania, potem pogoda")
+    }
+
+    @Test func savedRideWithWeatherSwitchedOffIsDisabled() async throws {
+        let setup = try makeSetup(weather: false)
+        try await seedHorseAndTypes(setup)
+        let id = try await seedRide(setup, seconds: 600)
+        let ride = try await RideFinisher(sessions: setup.sessions).finish(sessionId: id)
+
+        try await setup.trainings.createWithRecording(input(ride), ride: ride)
+
+        #expect(try await savedWeatherStatus(setup) == .disabled)
+        #expect(setup.calls.weather.withLock { $0 }.isEmpty)
+    }
+
+    @Test func standaloneSaveSchedulesWeatherWithoutAnOperation() async throws {
+        let setup = try makeSetup(mode: .standalone)
+        try await seedHorseAndTypes(setup)
+        let id = try await seedRide(setup, seconds: 600)
+        let ride = try await RideFinisher(sessions: setup.sessions).finish(sessionId: id)
+
+        try await setup.trainings.createWithRecording(input(ride), ride: ride)
+
+        #expect(try await savedWeatherStatus(setup) == .pending)
+        #expect(setup.calls.weather.withLock { $0 } == [nil])
     }
 
     @Test func secondSaveOfTheSameRideIsRefused() async throws {

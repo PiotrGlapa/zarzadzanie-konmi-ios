@@ -25,6 +25,11 @@ import Testing
         components.queryItems?.first { $0.name == name }?.value
     }
 
+    private func coordinate(_ name: String, lat: Double = 52.2297, lon: Double = 21.0122) throws -> String? {
+        let components = try url(lat: lat, lon: lon)
+        return parameter(components, name)
+    }
+
     private func parse(_ start: String, _ end: String) throws -> WeatherValues? {
         try Weather.parse(Fixtures.data("weather/forecast.json"), start: at(start), end: at(end))
     }
@@ -46,12 +51,12 @@ import Testing
     }
 
     @Test func coordinatesAreRoundedHalfUpAndKeepTwoDecimals() throws {
-        #expect(parameter(try url(lat: 52.235), "latitude") == "52.24", "52,235 zaokrągla się w górę (HALF_UP), nie do parzystej")
-        #expect(parameter(try url(lat: -0.005), "latitude") == "-0.01", "HALF_UP zaokrągla od zera")
-        #expect(parameter(try url(lon: 21.0), "longitude") == "21.00", "zawsze dwa miejsca po przecinku")
-        #expect(parameter(try url(lat: -33.8688), "latitude") == "-33.87")
-        #expect(parameter(try url(lat: -0.001), "latitude") == "0.00", "bez ujemnego zera")
-        #expect(parameter(try url(lat: 1e-7), "latitude") == "0.00", "zapis wykładniczy liczby")
+        #expect(try coordinate("latitude", lat: 52.235) == "52.24", "52,235 zaokrągla się w górę (HALF_UP), nie do parzystej")
+        #expect(try coordinate("latitude", lat: -0.005) == "-0.01", "HALF_UP zaokrągla od zera")
+        #expect(try coordinate("longitude", lon: 21.0) == "21.00", "zawsze dwa miejsca po przecinku")
+        #expect(try coordinate("latitude", lat: -33.8688) == "-33.87")
+        #expect(try coordinate("latitude", lat: -0.001) == "0.00", "bez ujemnego zera")
+        #expect(try coordinate("latitude", lat: 1e-7) == "0.00", "zapis wykładniczy liczby")
     }
 
     @Test func nonNumberCoordinateGivesNoRequest() {

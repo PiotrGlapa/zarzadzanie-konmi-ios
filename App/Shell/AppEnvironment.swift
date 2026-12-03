@@ -74,7 +74,15 @@ final class AppEnvironment {
     /// Zdjęcia i filmy zrobione w trakcie jazdy (`ride-media/` w kontenerze aplikacji, ZAT-05).
     @ObservationIgnored let rideMedia: RideMediaFiles
     /// Przygotowanie filmów po zapisie jazdy — pośrednik, bo repozytorium treningów powstaje w `init` przed pełną inicjalizacją `self`.
-    @ObservationIgnored private let rideVideoHook: RideVideoHook
+    @ObservationIgnored private let rideVideoHook: LateAction
+    /// Pogoda jazd z Open-Meteo (Task 25): jeden pobierający dla zapisu jazdy, startu, powrotu sieci i zadania w tle. Task 27
+    /// (ustawienia jazd) po zmianie `settings.rideWeatherEnabled` woła `weather.request()`.
+    @ObservationIgnored let weather: WeatherFetcher
+    @ObservationIgnored private let weatherRetryHook: LateAction
+    @ObservationIgnored private let weatherNetwork = NetworkReturnTrigger()
+    @ObservationIgnored private var weatherStarted = false
+    /// Pogoda czeka na ponowienie (ustawia `HorselyApp`: zadanie w tle, gdy nie planuje go tryb z serwerem).
+    @ObservationIgnored var scheduleWeatherRetry: @MainActor () -> Void = {}
     /// Parametry jazdy konia przy starcie nagrywania. Do Task 26 (ustawienia jazd i profil konia) — wartości wbudowane (`RideDefaults.builtIn`).
     @ObservationIgnored var rideParameters: @Sendable (_ horseId: String) async -> EffectiveRideParameters = { _ in
         RideParameters.resolve(RideDefaults.builtIn, nil)
@@ -157,7 +165,8 @@ final class AppEnvironment {
     init(
         settings: SettingsStore, dates: any DateProvider, log: DiagnosticLog, store: RecordStore, files: LocalFileStore,
         launchOptions: LaunchOptions = LaunchOptions(arguments: []), secrets: SecretStore? = nil, transport: ProgramTransport? = nil,
-        probe: ConnectProbe? = nil, uploader: BackgroundUploader? = nil, pushTokens: (any PushTokenSource)? = nil, rideMediaDirectory: URL? = nil
+        probe: ConnectProbe? = nil, uploader: BackgroundUploader? = nil, pushTokens: (any PushTokenSource)? = nil, rideMediaDirectory: URL? = nil,
+        weatherSource: (any WeatherSource)? = nil
     ) {
         self.settings = settings
         self.dates = dates
@@ -249,19 +258,38 @@ final class AppEnvironment {
         horseDirectory.useThumbnailSource(attachments)
         // Zapis jazdy jako treningu (Task 21): kopie plików z jazdy trafiają do załączników, a przygotowanie filmów rusza dopiero po
         // zatwierdzeniu transakcji (`scheduleVideoPreparation` jest ustawiane przez `HorselyApp` po rejestracji zadań w tle).
-        let videoHook = RideVideoHook()
+        let videoHook = LateAction()
         self.rideVideoHook = videoHook
+        // Pogoda jazd (Task 25). Bez jawnego źródła nic nie wychodzi do sieci (testy i uruchomienia testowe); aplikacja podaje
+        // `OpenMeteoClient`.
+        let retryHook = LateAction()
+        self.weatherRetryHook = retryHook
+        let weather = WeatherFetcher(
+            recordings: recordings, source: weatherSource ?? NoWeatherSource(), enabled: { settings.rideWeatherEnabled },
+            log: { log.log(WeatherFetcher.logCategory, $0) }, retryPending: { await retryHook.run() }
+        )
+        self.weather = weather
+        let queue = self.outbox
         let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "3.0.0"
         self.trainings = TrainingRepository(entries: entries, ride: RideSaveDeps(
             attachments: attachments, mediaURL: { rideMedia.url(for: $0) }, releaseMedia: { rideMedia.delete($0) },
             keptDirectory: rideMedia.root.appendingPathComponent(RideMediaKeeper.keptDirectoryName, isDirectory: true),
             scheduleVideoPreparation: { await videoHook.run() }, appVersion: appVersion,
+            weatherEnabled: { settings.rideWeatherEnabled },
+            scheduleWeather: { recordingOperation in
+                Task {
+                    // Najpierw próba wysłania nagrania, potem pogoda (Android `saveWithRecording`); zapis jazdy na to nie czeka.
+                    if let recordingOperation { _ = await queue.sendNow(recordingOperation, timeout: 30) }
+                    await weather.request()
+                }
+            },
             log: { log.log(RideRecordingController.logCategory, $0) }
         ))
         // Zarejestrowany telefon nie planuje powiadomień lokalnych już od pierwszego przeliczenia po starcie (bez chwilowego dubla);
         // pierwsza publikacja rejestratora poprawi stan, gdyby coś się zmieniło (zgoda, możliwości serwera).
         if settings.workMode == .online, settings.pushRegistration.registered { pushState = .registered }
         rideVideoHook.set { [weak self] in await self?.videosAfterRideSave() }
+        weatherRetryHook.set { [weak self] in await self?.weatherNeedsRetry() }
     }
 
     /// Przygotowuje magazyn do pracy: w trybie samodzielnym wstawia domyślne słowniki (gdy ich jeszcze nie ma).
@@ -304,6 +332,29 @@ final class AppEnvironment {
         let registrar = pushRegistrar
         if launchOptions.forcedPushState == nil { Task { await registrar.reconcile(trigger) } }
         await refresh(force: false)
+    }
+
+    // MARK: Pogoda jazd (Task 25)
+
+    /// Po starcie trybu (i przerwanych wysyłek kolejki): pogoda czekających jazd i nasłuch powrotu sieci. Bez czekania na wynik.
+    func startWeather() async {
+        guard workMode != .unset else { return }
+        weatherStarted = true
+        let weather = self.weather
+        weatherNetwork.start { Task { await weather.request() } }
+        await weather.request()
+    }
+
+    /// Powrót na pierwszy plan: ponowne zlecenie pogody (przed `startWeather` nic nie robi — start zleci je sam).
+    func requestWeather() {
+        guard weatherStarted else { return }
+        let weather = self.weather
+        Task { await weather.request() }
+    }
+
+    /// Przebieg pogody zostawił jazdy do ponowienia.
+    private func weatherNeedsRetry() {
+        scheduleWeatherRetry()
     }
 
     // MARK: Push z serwera
@@ -581,7 +632,8 @@ final class AppEnvironment {
             settings: settings, dates: dates, log: log, store: RecordStore(database: database), files: files, launchOptions: options,
             uploader: options.isTestRun ? nil : BackgroundUploader.shared,
             pushTokens: options.isTestRun ? nil : FirebasePushTokenSource.shared,
-            rideMediaDirectory: options.isTestRun ? nil : directory.appendingPathComponent(RideMediaFiles.directoryName, isDirectory: true)
+            rideMediaDirectory: options.isTestRun ? nil : directory.appendingPathComponent(RideMediaFiles.directoryName, isDirectory: true),
+            weatherSource: options.isTestRun ? nil : OpenMeteoClient()
         )
     }
 }
@@ -665,8 +717,8 @@ final class BackgroundAssertion {
     }
 }
 
-/// Akcja ustawiana po inicjalizacji środowiska (przygotowanie filmów po zapisie jazdy).
-final class RideVideoHook: Sendable {
+/// Akcja ustawiana po inicjalizacji środowiska (przygotowanie filmów po zapisie jazdy, ponowienie pogody).
+final class LateAction: Sendable {
     private let action = Mutex<(@Sendable () async -> Void)?>(nil)
 
     func set(_ value: @escaping @Sendable () async -> Void) {

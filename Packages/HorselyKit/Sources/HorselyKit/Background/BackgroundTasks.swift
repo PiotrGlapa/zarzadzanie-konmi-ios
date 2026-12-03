@@ -1,13 +1,38 @@
 import Foundation
 import HorselyCore
+import Synchronization
 #if os(iOS)
 import BackgroundTasks
 #endif
 
+/// Powrót sieci (Task 25: pogoda jazd „także po odzyskaniu zasięgu”): własny `NWPathMonitor`, bo monitor programu działa tylko w
+/// trybie z serwerem. Działa, dopóki żyje proces; gdy aplikacja śpi, nadrabia odświeżenie w tle i następne otwarcie.
+public final class NetworkReturnTrigger: Sendable {
+    private let monitor = NetworkMonitor()
+    private let started = Mutex(false)
+
+    public init() {}
+
+    /// `action` po każdej zmianie sieci, po której telefon ma połączenie (powrót zasięgu, zmiana rodzaju sieci). Drugie wywołanie
+    /// niczego nie robi.
+    public func start(_ action: @escaping @Sendable () -> Void) {
+        let first = started.withLock { value -> Bool in
+            if value { return false }
+            value = true
+            return true
+        }
+        guard first else { return }
+        monitor.onChange { conditions in
+            if conditions.isAvailable { action() }
+        }
+        monitor.start()
+    }
+}
+
 /// Praca w tle (research R12, T093): `pl.glapa.horsely.refresh` — odświeżenie danych co 60 min (15 min, gdy program ma stempel
-/// danych), `pl.glapa.horsely.sync` — wysyłka kolejki. iOS uruchamia je „w miarę możliwości”, więc przy każdej aktywacji aplikacja
-/// nadrabia zaległości (`catchUpIfNeeded`). Reguła „tylko przez Wi‑Fi”: w sieci z limitem w tle nie są używane adresy nielokalne
-/// do odświeżania (wpisy bez załączników wysyłane zawsze).
+/// danych) i pogoda czekających jazd (Task 25), `pl.glapa.horsely.sync` — wysyłka kolejki. iOS uruchamia je „w miarę możliwości”,
+/// więc przy każdej aktywacji aplikacja nadrabia zaległości (`catchUpIfNeeded`). Reguła „tylko przez Wi‑Fi”: w sieci z limitem w tle
+/// nie są używane adresy nielokalne do odświeżania (wpisy bez załączników wysyłane zawsze).
 public enum BackgroundWork {
     public static let refreshIdentifier = "pl.glapa.horsely.refresh"
     public static let syncIdentifier = "pl.glapa.horsely.sync"

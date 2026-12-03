@@ -483,7 +483,8 @@ struct WeatherFetcherTests {
         let trashed = try await setup.stored(id)
         #expect(trashed.row.isDeleted)
         #expect(trashed.recording.weatherStatus == .pending, "do kosza nic nie zapisujemy")
-        #expect(try await repository.undoDelete(try #require(deletion.value)))
+        let removed = try #require(deletion.value)
+        #expect(try await repository.undoDelete(removed))
         setup.source.respond { .body(forecast) }
         await fetcher.run()
         #expect(try await setup.stored(id).recording.weatherStatus == .fetched)
@@ -504,7 +505,8 @@ struct WeatherFetcherTests {
 
         #expect(try await setup.operations().map(\.kind) == [.deleteRecord], "pogoda nie wskrzesza usuniętego nagrania")
         #expect(try await repository.byTraining("t1") == nil)
-        #expect(try await repository.undoDelete(try #require(deletion.value)))
+        let removed = try #require(deletion.value)
+        #expect(try await repository.undoDelete(removed))
         #expect(try await setup.stored("r1").recording.weatherStatus == .pending)
         #expect(try await setup.operations().isEmpty)
     }
@@ -565,6 +567,19 @@ struct WeatherFetcherTests {
         #expect(logs.count == 3)
         #expect(logs.allSatisfy { $0.range(of: #"\d+[.,]\d{2}"#, options: .regularExpression) == nil }, "\(logs)")
         #expect(logs.allSatisfy { !$0.contains("open-meteo.com") && !$0.contains("latitude") && !$0.contains("Grom") })
+    }
+
+    @Test func weatherSettingIsOnByDefaultAndSurvivesDisconnect() throws {
+        let suite = "horsely.test.weather.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = SettingsStore(defaults: defaults)
+
+        #expect(settings.rideWeatherEnabled)
+        settings.rideWeatherEnabled = false
+        settings.clearPushConnectionState()
+
+        #expect(!SettingsStore(defaults: defaults).rideWeatherEnabled)
     }
 
     // MARK: - Zlecenia i ponowienia

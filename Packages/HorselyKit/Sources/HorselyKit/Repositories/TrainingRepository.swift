@@ -28,6 +28,11 @@ public struct RideSaveDeps: Sendable {
     let keptDirectory: URL
     let scheduleVideoPreparation: @Sendable () async -> Void
     let appVersion: String
+    /// Ustawienie „Pobieraj pogodę do jazd” w chwili zapisu: włączone — nagranie czeka na pogodę (`Pending`), wyłączone — `Disabled`.
+    let weatherEnabled: @Sendable () -> Bool
+    /// Zlecenie pobrania pogody po zatwierdzonym zapisie; argument — operacja kolejki nagrania do wysłania najpierw (`nil` — tryb
+    /// samodzielny).
+    let scheduleWeather: @Sendable (String?) -> Void
     let log: @Sendable (String) -> Void
     /// Tylko testy: wołane na końcu transakcji zapisu (błąd cofa całą transakcję).
     let beforeCommit: @Sendable (RecordAccess) throws -> Void
@@ -41,18 +46,20 @@ public struct RideSaveDeps: Sendable {
     public init(
         attachments: AttachmentStore, mediaURL: @escaping @Sendable (String) -> URL?, releaseMedia: @escaping @Sendable ([String]) -> Void,
         keptDirectory: URL, scheduleVideoPreparation: @escaping @Sendable () async -> Void, appVersion: String,
+        weatherEnabled: @escaping @Sendable () -> Bool, scheduleWeather: @escaping @Sendable (String?) -> Void,
         log: @escaping @Sendable (String) -> Void = { _ in }
     ) {
         self.init(
             attachments: attachments, mediaURL: mediaURL, releaseMedia: releaseMedia, keptDirectory: keptDirectory,
             scheduleVideoPreparation: scheduleVideoPreparation,
-            appVersion: appVersion, log: log, beforeCommit: { _ in }
+            appVersion: appVersion, weatherEnabled: weatherEnabled, scheduleWeather: scheduleWeather, log: log, beforeCommit: { _ in }
         )
     }
 
     init(
         attachments: AttachmentStore, mediaURL: @escaping @Sendable (String) -> URL?, releaseMedia: @escaping @Sendable ([String]) -> Void,
         keptDirectory: URL, scheduleVideoPreparation: @escaping @Sendable () async -> Void, appVersion: String,
+        weatherEnabled: @escaping @Sendable () -> Bool = { true }, scheduleWeather: @escaping @Sendable (String?) -> Void = { _ in },
         log: @escaping @Sendable (String) -> Void, beforeCommit: @escaping @Sendable (RecordAccess) throws -> Void
     ) {
         self.attachments = attachments
@@ -61,6 +68,8 @@ public struct RideSaveDeps: Sendable {
         self.keptDirectory = keptDirectory
         self.scheduleVideoPreparation = scheduleVideoPreparation
         self.appVersion = appVersion
+        self.weatherEnabled = weatherEnabled
+        self.scheduleWeather = scheduleWeather
         self.log = log
         self.beforeCommit = beforeCommit
     }
@@ -106,10 +115,13 @@ public final class TrainingRepository: Sendable {
     /// przez zasady plików (typ, rozmiar) też — jak w Androidzie — ale jego oryginał zostaje skopiowany do `ride-media/kept/` (Android go
     /// usuwa). Każdy inny błąd przygotowania pliku (kopiowanie, brak miejsca, przerwanie) przerywa zapis: nic nie jest usuwane.
     /// Tryb samodzielny: rekordy `Local`, bez kolejki.
+    /// Pogoda (Task 25): nagranie czeka na nią (`Pending`) albo — przy wyłączonym ustawieniu — jest `Disabled`; pobranie jest zlecane po
+    /// zatwierdzeniu i nie wstrzymuje zapisu.
     /// - Throws: `RecordingWriteError.rejected` — reguły odrzuciły trening albo nagranie (np. mniej niż 2 punkty); `RideSaveError`.
     public func saveWithRecording(_ input: TrainingInput, ride finished: FinishedRide) async throws -> RideSaved {
         guard let deps = ride else { throw RideSaveError.unavailable }
-        let recording = finished.toRecording(source: FinishedRide.source(appVersion: deps.appVersion))
+        let weatherStatus: WeatherStatus = deps.weatherEnabled() ? .pending : .disabled
+        let recording = finished.toRecording(source: FinishedRide.source(appVersion: deps.appVersion), weatherStatus: weatherStatus)
         let (data, prepared) = try RecordingRepository.prepare(recording, finished.track)
         let online = entries.mode() == .online
         let stagedMedia = try await stage(finished.media, deps: deps, online: online)
@@ -119,8 +131,9 @@ public final class TrainingRepository: Sendable {
         let recordingId = UUID().uuidString.lowercased()
         let moment = Date()
         let saved: RideSaved
+        let recordingOperationId: String?
         do {
-            saved = try await entries.store.write { access -> RideSaved in
+            (saved, recordingOperationId) = try await entries.store.write { access -> (RideSaved, String?) in
                 let result = try EntryRepository.apply({ $0.createTraining(input) }, access: access, dates: entryDates, online: online, now: moment)
                 let entry: EntrySaved
                 switch result {
@@ -129,9 +142,10 @@ public final class TrainingRepository: Sendable {
                 }
                 guard let training = entry.record as? LocalTraining else { throw RecordingWriteError.rejected(.notFound(what: "Training", id: "")) }
                 var operationIds = entry.operationIds
-                operationIds += try RecordingRepository.insertNew(
+                let recordingOperations = try RecordingRepository.insertNew(
                     access, trainingId: training.id, prepared: prepared, data: data, id: recordingId, standalone: !online, now: moment
                 )
+                operationIds += recordingOperations
                 let owner = AttachmentOwner(type: .training, id: training.id, horseId: training.horseId)
                 for file in staged {
                     try deps.attachments.write(file, owner: owner, access: access, now: moment)
@@ -141,10 +155,11 @@ public final class TrainingRepository: Sendable {
                 try deps.beforeCommit(access)
                 // Bez „Cofnij”: cofnięcie nie przywróciłoby sesji jazdy (Android: zapis jazdy bez uchwytu cofnięcia).
                 let undo = EntryUndo(steps: [], operationIds: operationIds, isAvailable: false)
-                return RideSaved(
+                let rideSaved = RideSaved(
                     trainingId: training.id,
                     saved: EntrySaved(record: training, effects: entry.effects, warnings: entry.warnings, batchId: entry.batchId, undo: undo)
                 )
+                return (rideSaved, recordingOperations.last)
             }
         } catch {
             stagedMedia.cleanUp(deps)
@@ -154,6 +169,7 @@ public final class TrainingRepository: Sendable {
         for file in staged { deps.attachments.completed(file) }
         deps.releaseMedia(finished.media.map(\.uri))
         if staged.contains(where: \.held) { await deps.scheduleVideoPreparation() }
+        if weatherStatus == .pending { deps.scheduleWeather(recordingOperationId) }
         return saved
     }
 

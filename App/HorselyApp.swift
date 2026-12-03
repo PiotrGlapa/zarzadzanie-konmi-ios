@@ -30,18 +30,29 @@ struct HorselyApp: App {
         let outbox = environment.outbox
         let network = environment.network
         let attachments = environment.attachments
+        let weather = environment.weather
         background = BackgroundTasks(
             refresh: { _ in
                 await environment.processSharedInbox()
                 // Okno planu powiadomień (14 dni) przesuwa się z każdym przebiegiem w tle.
                 await environment.rescheduleNotificationsNow()
-                guard settings.workMode == .online else { return true }
+                guard settings.workMode == .online else {
+                    // Pogoda czekających jazd (Task 25) — w trybie samodzielnym to jedyna praca z siecią w tle.
+                    await weather.run()
+                    return true
+                }
                 // Push z serwera: jedna próba nadrobienia rejestracji, bez ponowień (spec 003, research R7).
                 await environment.pushRegistrar.reconcile(.background)
                 _ = await outbox.processAll()
+                // Pogoda po wysyłce kolejki, obok odświeżenia — czas zadania w tle jest krótki.
+                async let forecast = weather.run()
                 let hasLocal = ((try? await store.read { try $0.addresses() }) ?? []).contains(where: \.isLocal)
-                guard BackgroundWork.mayRefresh(network: network.conditions, wifiOnly: settings.wifiOnly, hasLocalAddress: hasLocal) else { return true }
-                return await sync.refresh(background: true).succeeded
+                var refreshed = true
+                if BackgroundWork.mayRefresh(network: network.conditions, wifiOnly: settings.wifiOnly, hasLocalAddress: hasLocal) {
+                    refreshed = await sync.refresh(background: true).succeeded
+                }
+                _ = await forecast
+                return refreshed
             },
             sync: { _ in
                 await environment.processSharedInbox()
@@ -64,6 +75,10 @@ struct HorselyApp: App {
         background.register()
         let tasks = background
         environment.scheduleVideoPreparation = { tasks.scheduleVideoPreparation() }
+        // Pogoda czeka na ponowienie: w trybie z serwerem odświeżenie w tle jest już zaplanowane, w samodzielnym — dopiero teraz.
+        environment.scheduleWeatherRetry = {
+            if environment.workMode != .online { Task { await tasks.scheduleRefresh() } }
+        }
         PushBridge.shared.registrar = environment.pushRegistrar
         // Nagrywanie jazdy (Task 15, A13): decyzję o wznowieniu niezakończonej jazdy podejmuje `AppDelegate.didFinishLaunching` (zna
         // przyczynę uruchomienia i stan aplikacji); `App.init` wykonuje się wcześniej, więc kontroler jest już wtedy dostępny.
