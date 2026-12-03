@@ -404,9 +404,9 @@
 - Modify: `HorselyKit/Network/ApiClient.swift` (`settings/ride-defaults` GET/PUT), `Repositories/HorseRepository.swift` (wejście konia z `rideProfile`), `HorselyKit/Sync/SyncService.swift` (odświeżenie przy zmianie `dataStamp`)
 - Test: `HorselyKit/Tests/HorselyKitTests/RideSettingsRepositoryTests.swift`
 
-- [ ] **Step 1: Testy** — lista [PLAN-A] Task 25 Step 1 (wartości wbudowane z „Teren” po nazwie, `If-Match` przy zapisie ustawień i `"0"` za pierwszym razem, profil z pełnym wejściem konia i jego wersją, odświeżenie po `dataStamp`, profil lokalny zostaje po pełnym pobraniu z serwera v1).
-- [ ] **Step 2:** Implementacja; push → PASS.
-- [ ] **Step 3: Commit** — `feat(rides): ustawienia domyslne jazd i profil konia z synchronizacja`
+- [x] **Step 1: Testy** — lista [PLAN-A] Task 25 Step 1 (wartości wbudowane z „Teren” po nazwie, `If-Match` przy zapisie ustawień i `"0"` za pierwszym razem, profil z pełnym wejściem konia i jego wersją, odświeżenie po `dataStamp`, profil lokalny zostaje po pełnym pobraniu z serwera v1).
+- [x] **Step 2:** Implementacja; push → PASS.
+- [x] **Step 3: Commit** — `feat(rides): ustawienia domyslne jazd i profil konia z synchronizacja`
 
 ### Task 27: Ekrany „Jazdy: chody i obciążenie” i zakładka „Jazdy” konia = [PLAN-A] Task 26 + Android 3.0.1–3.0.2
 
