@@ -22,9 +22,9 @@ private func rows(_ mine: String?, _ theirs: String?) -> [[String]] {
     let mine = #"{"horseId":"h1","profile":{"loadWeightTrot":2.5,"gaitWalkMaxKmh":8},"createdAt":"2026-01-01T10:00:00","updatedAt":"2026-09-01T10:00:00","version":1}"#
     let theirs = #"{"horseId":"h1","profile":{"gaitWalkMaxKmh":8.0},"createdAt":"2026-01-01T10:00:00","updatedAt":"2026-09-02T10:00:00","version":2}"#
 
-    // Różnica na początku; pola profilu w kolejności ekranu; `version` i czasy pominięte.
+    // Różnica na początku; pola profilu w kolejności ekranu; `version` i czasy pominięte; liczby w zapisie z treści (jak w Androidzie).
     #expect(rows(mine, theirs) == [
-        ["profile", "gaitWalkMaxKmh: 8; loadWeightTrot: 2.5", "gaitWalkMaxKmh: 8"],
+        ["profile", "gaitWalkMaxKmh: 8; loadWeightTrot: 2.5", "gaitWalkMaxKmh: 8.0"],
         ["horseId", "Grom", "Grom"]
     ])
 }

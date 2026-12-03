@@ -72,7 +72,7 @@ private struct RideValueStyle {
         switch value {
         case .null: return Formats.dash
         case let .bool(flag): return flag ? yes : no
-        case .number: return value.stringValue ?? Formats.dash
+        case let .number(number): return DecimalText.text(number)
         case let .string(content):
             if content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return Formats.dash }
             return names[content] ?? date(content) ?? content

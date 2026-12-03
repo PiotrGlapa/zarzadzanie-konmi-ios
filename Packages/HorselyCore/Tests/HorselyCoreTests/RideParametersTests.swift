@@ -356,7 +356,9 @@ private func texts(_ values: [RideField: String], base: [RideField: String] = Ri
     #expect(own[.weightTrot] == "2,5")
     #expect(own[.heavy] == "80")
     #expect(own.values.filter { !$0.isEmpty }.count == 2)
-    #expect(RideFieldInput.textsOf(RideProfile?.none).values.allSatisfy(\.isEmpty))
+    let inherited = RideFieldInput.textsOf(RideProfile?.none)
+    #expect(inherited.count == RideField.allCases.count)
+    #expect(inherited.values.filter { !$0.isEmpty }.isEmpty)
 }
 
 @Test func profileFromReadsACommaOrADotAndAnEmptyFieldInherits() {
