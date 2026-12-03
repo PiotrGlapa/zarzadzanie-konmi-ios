@@ -1,0 +1,81 @@
+{
+  "rideCount": 2,
+  "distanceMeters": 12900,
+  "totalSeconds": 6300,
+  "months": [
+    {
+      "month": "2026-09",
+      "rideCount": 2,
+      "distanceMeters": 12900,
+      "totalSeconds": 6300,
+      "elevationGainM": 70,
+      "walkSeconds": 4200,
+      "trotSeconds": 1800,
+      "canterSeconds": 300,
+      "stoppedSeconds": 0,
+      "walkMeters": 5400,
+      "trotMeters": 6000,
+      "canterMeters": 1500
+    }
+  ],
+  "load": [
+    {
+      "horseId": "grom",
+      "horseName": "Grom",
+      "parameters": {
+        "weightWalk": 1,
+        "weightTrot": 2,
+        "weightCanter": 3,
+        "climbPer10m": 1,
+        "warnPercent": 30,
+        "heavyRidePoints": 60,
+        "ownFields": []
+      },
+      "weeks": [ { "weekStart": "2026-08-31", "points": 152.0 } ],
+      "warnings": []
+    }
+  ],
+  "condition": [
+    {
+      "month": "2026-09",
+      "trotAvgSpeedKmh": 12.00,
+      "trotAvgCadence": 141.33,
+      "canterAvgSpeedKmh": 18.00,
+      "canterAvgCadence": 168.00
+    }
+  ],
+  "rest": [
+    {
+      "horseId": "grom",
+      "horseName": "Grom",
+      "lastHeavyRideDate": "2026-09-01",
+      "daysSinceLastHeavyRide": 5,
+      "daysWithoutRide": 4
+    }
+  ],
+  "riders": [
+    {
+      "riderContactId": "jan",
+      "riderName": "Jan Kowalski",
+      "rideCount": 2,
+      "distanceMeters": 12900,
+      "totalSeconds": 6300,
+      "walkSeconds": 4200,
+      "trotSeconds": 1800,
+      "canterSeconds": 300
+    }
+  ],
+  "records": {
+    "longestDistance": { "trainingId": "g1", "recordingId": "g1", "trainingDate": "2026-09-01", "horseId": "grom", "value": 8500 },
+    "longestDuration": { "trainingId": "g1", "recordingId": "g1", "trainingDate": "2026-09-01", "horseId": "grom", "value": 3900 },
+    "longestCanter": { "trainingId": "g1", "recordingId": "g1", "trainingDate": "2026-09-01", "horseId": "grom", "value": 300 },
+    "maxSpeed": { "trainingId": "g1", "recordingId": "g1", "trainingDate": "2026-09-01", "horseId": "grom", "value": 24.60 }
+  },
+  "routes": [
+    { "recordingId": "g1", "trainingId": "g1", "version": 1 },
+    { "recordingId": "g2", "trainingId": "g2", "version": 1 }
+  ],
+  "weather": [
+    { "band": "15-25", "rideCount": 1, "avgLoadPoints": 100.0, "avgMovingSpeedKmh": 7.85 }
+  ]
+}

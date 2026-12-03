@@ -1,0 +1,84 @@
+{
+  "rideCount": 2,
+  "distanceMeters": 11600,
+  "totalSeconds": 5700,
+  "months": [
+    {
+      "month": "2026-09",
+      "rideCount": 2,
+      "distanceMeters": 11600,
+      "totalSeconds": 5700,
+      "elevationGainM": 25,
+      "walkSeconds": 3600,
+      "trotSeconds": 2040,
+      "canterSeconds": 60,
+      "stoppedSeconds": 0,
+      "walkMeters": 4500,
+      "trotMeters": 6800,
+      "canterMeters": 300
+    }
+  ],
+  "load": [
+    {
+      "horseId": "grom",
+      "horseName": "Grom",
+      "parameters": {
+        "weightWalk": 1,
+        "weightTrot": 2.5,
+        "weightCanter": 3,
+        "climbPer10m": 2,
+        "warnPercent": 20,
+        "heavyRidePoints": 50,
+        "ownFields": ["loadWeightTrot", "loadWarnPercent"]
+      },
+      "weeks": [ { "weekStart": "2026-08-31", "points": 153.0 } ],
+      "warnings": [
+        { "date": "2026-09-02", "last7DaysPoints": 135.0, "weeklyAverage28Days": 20.5, "limit": 24.6 },
+        { "date": "2026-09-03", "last7DaysPoints": 153.0, "weeklyAverage28Days": 41.0, "limit": 49.2 }
+      ]
+    }
+  ],
+  "condition": [
+    {
+      "month": "2026-09",
+      "trotAvgSpeedKmh": 12.00,
+      "trotAvgCadence": 142.24,
+      "canterAvgSpeedKmh": 18.00,
+      "canterAvgCadence": 165.00
+    }
+  ],
+  "rest": [
+    {
+      "horseId": "grom",
+      "horseName": "Grom",
+      "lastHeavyRideDate": "2026-09-03",
+      "daysSinceLastHeavyRide": 27,
+      "daysWithoutRide": 28
+    }
+  ],
+  "riders": [
+    {
+      "riderContactId": "jan",
+      "riderName": "Jan Kowalski",
+      "rideCount": 2,
+      "distanceMeters": 11600,
+      "totalSeconds": 5700,
+      "walkSeconds": 3600,
+      "trotSeconds": 2040,
+      "canterSeconds": 60
+    }
+  ],
+  "records": {
+    "longestDistance": { "trainingId": "p4", "recordingId": "p4", "trainingDate": "2026-09-03", "horseId": "grom", "value": 7800 },
+    "longestDuration": { "trainingId": "p4", "recordingId": "p4", "trainingDate": "2026-09-03", "horseId": "grom", "value": 3840 },
+    "longestCanter": { "trainingId": "p3", "recordingId": "p3", "trainingDate": "2026-09-02", "horseId": "grom", "value": 60 },
+    "maxSpeed": { "trainingId": "p3", "recordingId": "p3", "trainingDate": "2026-09-02", "horseId": "grom", "value": 20.10 }
+  },
+  "routes": [
+    { "recordingId": "p3", "trainingId": "p3", "version": 1 },
+    { "recordingId": "p4", "trainingId": "p4", "version": 1 }
+  ],
+  "weather": [
+    { "band": "15-25", "rideCount": 2, "avgLoadPoints": 76.5, "avgMovingSpeedKmh": 7.33 }
+  ]
+}

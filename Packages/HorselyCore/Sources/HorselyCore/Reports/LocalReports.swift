@@ -277,6 +277,13 @@ public struct LocalReports {
         return rated.isEmpty ? nil : average(rated, places: 1)
     }
 
+    // MARK: Analiza jazd
+
+    /// Raport „Analiza jazd” z danych lokalnych (RAJ-04, RAJ-05). Szkielet — dane z magazynu w następnym kroku.
+    public func rideAnalysis(_ query: RideAnalysisQuery, today: LocalDate) throws -> RideAnalysisReport {
+        RideAnalysisCalculator.compute(rides: [], defaults: .builtIn, profiles: [:], query: query, today: today)
+    }
+
     // MARK: Zawody jeźdźca
 
     public func riderCompetitions(riderId: String?, from: LocalDate?, to: LocalDate?, horseId: String?) throws -> RiderCompetitionsReport {
