@@ -1971,7 +1971,7 @@ Reguły i teksty jak w Androidzie 3.0.2; różnice:
 - **Tabela chodów** przy dużym tekście zmienia się w osobne bloki dla każdego chodu; każdy wiersz to jeden element VoiceOver.
 - **Wykres wysokości i prędkości**: Swift Charts (`LineMark`), linia przerywana tam, gdzie brakuje danych.
 - **„Mapa” i „Udostępnij trasę (GPX)”** pojawiają się dopiero z ekranem mapy i eksportem GPX.
-- **Blokada konia i daty** (NAG-25) obejmuje także formularz zapisu zakończonej jazdy.
+- **Blokada konia i daty** (NAG-25) obejmuje także formularz zapisu zakończonej jazdy; zablokowana data nie ma przycisku czyszczenia.
 - **Lista treningów**: ikona trasy i dystans w dziale „Treningi” i na karcie konia; oś czasu nie zawiera treningów.
 
 ---

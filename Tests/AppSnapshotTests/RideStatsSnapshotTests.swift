@@ -580,7 +580,9 @@ final class TrainingsRideStatsSnapshotTests: XCTestCase {
         for variant in SnapshotVariant.allCases {
             let env = makeEnvironment(mode: .standalone, variant: variant)
             let seeded = try await RideDetailFixtures.seedRecorded(env)
-            await assertSettledScreen(scrolled(TrainingsTab(horseId: seeded.horseId)).environment(env), name: "trainings-tab-route", variant: variant)
+            // Bez stosu nawigacji wiersze (`NavigationLink`) rysują się jak nieaktywne; pasek ukryty, więc bez dużego tytułu.
+            let view = NavigationStack { scrolled(TrainingsTab(horseId: seeded.horseId)).toolbar(.hidden, for: .navigationBar) }
+            await assertSettledScreen(view.environment(env), name: "trainings-tab-route", variant: variant)
         }
     }
 }
