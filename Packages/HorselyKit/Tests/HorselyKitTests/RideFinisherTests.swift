@@ -36,6 +36,26 @@ struct RideFinisherTests {
         }
     }
 
+    /// Galeria, która odmawia, a przy drugim pliku zamienia katalog `kept` na zwykły plik — zachowanie drugiego pliku się nie udaje.
+    private final class SabotagingGallery: RideGallery {
+        let kept: URL
+        let calls = Mutex(0)
+
+        init(kept: URL) { self.kept = kept }
+
+        func save(file: URL, contentType: String) async -> Bool {
+            let call = calls.withLock { (value: inout Int) -> Int in
+                value += 1
+                return value
+            }
+            if call == 2 {
+                try? FileManager.default.removeItem(at: kept)
+                try? Data("przeszkoda".utf8).write(to: kept)
+            }
+            return false
+        }
+    }
+
     private struct FakeTranscoder: VideoTranscoding {
         func prepare(source: URL, target: URL, progress: @escaping @Sendable (Int) -> Void) async throws -> URL {
             try Data("film 720p".utf8).write(to: target)
@@ -126,7 +146,7 @@ struct RideFinisherTests {
             let file = setup.mediaRoot.appendingPathComponent(other.name)
             try Data("plik z jazdy".utf8).write(to: file)
             try await setup.sessions.addMedia(
-                sessionId: id, uri: file.absoluteString, contentType: other.contentType, capturedAt: Date(timeIntervalSince1970: 1_788_000_100), lat: nil, lon: nil
+                sessionId: id, uri: file.absoluteString, contentType: other.contentType, capturedAt: Date(timeIntervalSince1970: 1_788_000_010), lat: nil, lon: nil
             )
         }
         try await setup.sessions.setState(sessionId: id, state: .finished, endedAtMillis: Self.start + Int64(seconds.last ?? 0) * 1_000)
@@ -354,6 +374,77 @@ struct RideFinisherTests {
 
         #expect(((try? FileManager.default.contentsOfDirectory(atPath: setup.kept.path)) ?? []).isEmpty, "oryginał został w sesji — kopia niepotrzebna")
         #expect(FileManager.default.fileExists(atPath: setup.mediaRoot.appendingPathComponent("program.exe").path))
+    }
+
+    /// Runda poprawek 2 (M1): plik odrzucony przez zasady plików już skopiowany do `kept/`, a przygotowanie następnego (film; katalog
+    /// kolejki zajęty przez zwykły plik) się nie udaje — zapis się przerywa, kopia w `kept/` i pliki importu znikają, oryginały i sesja
+    /// zostają; po usunięciu przeszkody zapis tworzy komplet załączników.
+    @Test func stagingFailureAfterAPreparedFileAbortsSaveAndCleansUp() async throws {
+        let setup = try makeSetup()
+        try await seedHorseAndTypes(setup)
+        let id = try await seedRide(setup, seconds: 600, videos: 2, others: [("program.exe", "application/x-msdownload")])
+        let ride = try await RideFinisher(sessions: setup.sessions).finish(sessionId: id)
+        #expect(ride.media.first?.contentType == "application/x-msdownload", "plik odrzucany idzie pierwszy")
+        try? FileManager.default.removeItem(at: setup.attachments.outboxDirectory)
+        try Data("przeszkoda".utf8).write(to: setup.attachments.outboxDirectory)
+
+        await #expect(throws: (any Error).self) { try await setup.trainings.createWithRecording(input(ride), ride: ride) }
+
+        #expect(try await operations(setup).isEmpty)
+        #expect(try await setup.store.count(.training) == 0)
+        #expect(try await setup.store.count(.attachment) == 0)
+        #expect(setup.calls.released.withLock { $0 }.isEmpty)
+        #expect(((try? FileManager.default.contentsOfDirectory(atPath: setup.kept.path)) ?? []).isEmpty, "kopia odrzuconego pliku usunięta")
+        #expect(((try? FileManager.default.contentsOfDirectory(atPath: setup.attachments.importDirectory.path)) ?? []).isEmpty, "bez plików importu")
+        let loaded = try await setup.sessions.load(sessionId: id)
+        #expect(loaded.media.count == 3)
+        for item in loaded.media { #expect(FileManager.default.fileExists(atPath: try #require(URL(string: item.uri)).path)) }
+
+        try FileManager.default.removeItem(at: setup.attachments.outboxDirectory)
+        try await setup.trainings.createWithRecording(input(ride), ride: ride)
+        #expect(try await operations(setup).map(\.kind) == [.createTraining, .putRecording, .createAttachment, .createAttachment])
+    }
+
+    /// Runda poprawek 2 (N1a): pliki zachowane w `kept/`, ale odrzucenie sesji się nie udaje — kopie znikają, sesja zostaje z kompletem
+    /// plików i późniejszy „Zapisz” tworzy wszystkie załączniki.
+    @Test func failedDiscardAfterKeepingLeavesTheRideCompleteForSaving() async throws {
+        struct Boom: Error {}
+        let setup = try makeSetup()
+        try await seedHorseAndTypes(setup)
+        let id = try await seedRide(setup, seconds: 600, videos: 2)
+        let keeper = RideMediaKeeper(gallery: FakeGallery(allows: false), mediaURL: { URL(string: $0) }, keptDirectory: setup.kept)
+
+        await #expect(throws: Boom.self) {
+            try await RideDiscard(store: setup.sessions, keeper: keeper) { _ in throw Boom() }.run(sessionId: id)
+        }
+        #expect(((try? FileManager.default.contentsOfDirectory(atPath: setup.kept.path)) ?? []).isEmpty, "bez dubli w kept/")
+
+        let ride = try await RideFinisher(sessions: setup.sessions).finish(sessionId: id)
+        try await setup.trainings.createWithRecording(input(ride), ride: ride)
+        #expect(try await operations(setup).map(\.kind) == [.createTraining, .putRecording, .createAttachment, .createAttachment])
+        #expect(try await setup.store.count(.attachment) == 2)
+    }
+
+    /// Runda poprawek 2 (N1b): pierwszy plik zachowany w `kept/`, drugiego nie da się zachować — odrzucenie przerwane, oryginały na
+    /// miejscu, późniejszy „Zapisz” tworzy wszystkie załączniki (wcześniej pierwszy plik był przenoszony i zapis go pomijał).
+    @Test func discardInterruptedOnTheSecondFileLeavesTheRideCompleteForSaving() async throws {
+        let setup = try makeSetup()
+        try await seedHorseAndTypes(setup)
+        let id = try await seedRide(setup, seconds: 600, videos: 2)
+        let keeper = RideMediaKeeper(gallery: SabotagingGallery(kept: setup.kept), mediaURL: { URL(string: $0) }, keptDirectory: setup.kept)
+        let sessions = setup.sessions
+
+        await #expect(throws: (any Error).self) {
+            try await RideDiscard(store: sessions, keeper: keeper) { try await sessions.discard(sessionId: $0) }.run(sessionId: id)
+        }
+        let loaded = try await sessions.load(sessionId: id)
+        #expect(loaded.media.count == 2)
+        for item in loaded.media { #expect(FileManager.default.fileExists(atPath: try #require(URL(string: item.uri)).path)) }
+
+        try FileManager.default.removeItem(at: setup.kept)
+        let ride = try await RideFinisher(sessions: sessions).finish(sessionId: id)
+        try await setup.trainings.createWithRecording(input(ride), ride: ride)
+        #expect(try await operations(setup).map(\.kind) == [.createTraining, .putRecording, .createAttachment, .createAttachment])
     }
 
     // MARK: Anuluj
