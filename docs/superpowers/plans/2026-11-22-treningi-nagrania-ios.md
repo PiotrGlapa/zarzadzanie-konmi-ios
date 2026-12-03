@@ -333,9 +333,9 @@
 **Interfaces:**
 - Produces: `RideFinisher.finish(sessionId:) async throws -> FinishedRide` (`tooShort` jak [PLAN-A] Task 19); `TrainingRepository.createWithRecording(_ input:, ride:) async throws -> String` — jedna transakcja GRDB: trening → nagranie → załączniki z jazdy w kolejce; przygotowanie filmów planowane **po** zatwierdzeniu transakcji. „Anuluj”: zdjęcia i filmy z jazdy zapisywane do galerii (`PHPhotoLibrary` z poziomem `.addOnly`); odmowa → plik zostaje w `ride-media/kept/` z komunikatem.
 
-- [ ] **Step 1: Testy** — lista [PLAN-A] Task 19 Step 1 oraz `videoPrepareScheduledAfterCommit` (błąd w transakcji → brak operacji i brak zaplanowanego przygotowania) i `discardKeepsMediaWhenGalleryDenied`.
-- [ ] **Step 2:** Implementacja; push → PASS.
-- [ ] **Step 3: Commit** — `feat(ride): zakonczenie jazdy, wypelniony formularz treningu, przycinanie i zapis`
+- [x] **Step 1: Testy** — lista [PLAN-A] Task 19 Step 1 oraz `videoPrepareScheduledAfterCommit` (błąd w transakcji → brak operacji i brak zaplanowanego przygotowania) i `discardKeepsMediaWhenGalleryDenied`.
+- [x] **Step 2:** Implementacja; push → PASS.
+- [x] **Step 3: Commit** — `feat(ride): zakonczenie jazdy, wypelniony formularz treningu, przycinanie i zapis`
 
 ### Task 22: Szczegóły treningu z nagraniem i lista = [PLAN-A] Task 20
 
