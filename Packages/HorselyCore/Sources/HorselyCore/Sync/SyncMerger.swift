@@ -64,6 +64,8 @@ public struct MergeResult: Equatable, Sendable {
 /// | `Pending` z wersją bazową nieobecny w eksporcie | konflikt `EditDelete` |
 /// | `Pending` nowy (bez wersji bazowej) | bez zmian |
 /// | `Projected` | usunięte przed uzgadnianiem |
+/// | nagranie jazdy, profil konia, ustawienia jazd nieobecne w pełnych danych programu **bez jazd** (2.x) | bez zmian (A6; ocenia wołający) |
+/// | to samo `Local`, także w programie z jazdami | bez zmian (jedyna kopia) |
 ///
 /// Funkcje są czyste: magazyn (`HorselyKit`) czyta świeże metadane w transakcji zapisu i wykonuje decyzje.
 public enum SyncMerger {
@@ -89,9 +91,12 @@ public enum SyncMerger {
         return .replace
     }
 
-    /// Rekord, którego program już nie ma (nieobecny w pełnym eksporcie albo w `trashed[]`/`purged[]`).
-    public static func absent(local: RecordMeta, hasOperation: Bool?) -> Absent {
+    /// Rekord, którego program już nie ma (nieobecny w pełnym eksporcie albo w `trashed[]`/`purged[]`). Jazdy zapisane tylko w telefonie
+    /// (`Local` rodzaju `RecordType.addedIn30`) nigdy przez to nie znikają — to jedyna kopia (decyzja A6).
+    /// - Parameter type: rodzaj rekordu; `nil` — zwykły rodzaj (sprzed 3.0).
+    public static func absent(local: RecordMeta, hasOperation: Bool?, type: RecordType? = nil) -> Absent {
         let operation = hasOperation ?? true
+        if local.syncState == .local, let type, RecordType.addedIn30.contains(type) { return .keep }
         if local.syncState == .synced || local.syncState == .local { return .remove }
         if local.syncState.isUnsent && !operation { return .remove }
         if local.syncState.isUnsent && local.baseVersion != nil { return .editDeleteConflict }

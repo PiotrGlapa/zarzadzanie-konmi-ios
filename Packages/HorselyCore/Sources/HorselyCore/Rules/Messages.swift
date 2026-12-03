@@ -24,6 +24,11 @@ public enum Messages {
     public static let invalidValue = "Nieprawidłowa wartość."
     public static let recordChanged = "Rekord został zmieniony w międzyczasie."
 
+    // Blokady zapisu w trybie online (`WriteService.kt` Androida) — na razie dla ustawień i parametrów jazd.
+    public static let resolveConflictFirst = "Najpierw rozstrzygnij konflikt tego rekordu (Więcej → Konflikty)."
+    public static let recordNotSentYet = "Ten rekord pojawi się po wysłaniu zmian do programu — wtedy będzie można go zmienić."
+    public static let programWithoutVersions = "Ten program nie obsługuje jeszcze synchronizacji zmian — edycja i usuwanie wymagają aktualizacji programu."
+
     // 3.0 (nagrania jazd) — teksty serwera 3.0 (`Messages.kt` i `WriteService.checkRecording` Androida 3.0.2). `trainingHasRecording` = `error_training_has_recording`
     // z `strings.xml` (test zgodności w `RecordingQueueTests`).
     public static let trainingHasRecording = "Trening ma nagranie jazdy — usuń nagranie, aby zmienić konia lub datę."

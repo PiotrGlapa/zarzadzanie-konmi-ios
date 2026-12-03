@@ -247,6 +247,13 @@ public struct OutboxOperation: Hashable, Sendable, Identifiable {
     public func sameRecord(as other: OutboxOperation) -> Bool {
         recordType != nil && recordId != nil && recordType == other.recordType && recordId == other.recordId
     }
+
+    /// Czy obie operacje zmieniają ten sam zasób programu: ten sam rekord albo koń i jego parametry jazd (`horses/{id}`, wspólna wersja) —
+    /// takie zmiany wychodzą po kolei.
+    public func sameResource(as other: OutboxOperation) -> Bool {
+        guard let recordType, let otherType = other.recordType, let recordId, recordId == other.recordId else { return false }
+        return recordType.isSameResource(as: otherType)
+    }
 }
 
 /// Plik operacji `CreateAttachment` — kopia w kontenerze App Group (nigdy nie czyszczona przez LRU).

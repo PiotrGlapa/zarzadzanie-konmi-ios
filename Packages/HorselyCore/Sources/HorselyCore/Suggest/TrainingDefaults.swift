@@ -47,7 +47,7 @@ public enum TrainingSuggestions {
 
     /// Domyślna pozycja „Teren” z wbudowanych ustawień jazd (`RideDefaults.builtIn` nie zna `id` słownika — nazwy są w danych
     /// użytkownika): aktywna pozycja o nazwie `builtInRideType` (bez względu na wielkość liter i otaczające spacje — jak w programie).
-    /// Zastępuje `recordedRideTrainingTypeId`, gdy ustawień jazd nie zapisano (do Task 26 zawsze).
+    /// Zastępuje `recordedRideTrainingTypeId`, gdy ustawień jazd nie zapisano albo wskazany rodzaj nie istnieje lub jest nieaktywny.
     public static func builtInRideTypeId(_ types: [LocalDictionaryItem]) -> String? {
         types.first { item in
             item.isActive && item.value.trimmingCharacters(in: .whitespacesAndNewlines).compare(builtInRideType, options: .caseInsensitive) == .orderedSame

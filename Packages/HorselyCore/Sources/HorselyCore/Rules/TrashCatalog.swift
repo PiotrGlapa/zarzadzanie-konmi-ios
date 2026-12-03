@@ -51,7 +51,7 @@ public enum TrashCatalog {
             names[id] = name?.name
             return name?.name
         }
-        return trashed.filter { $0.row.record.id == $0.row.deletionBatchId }
+        return trashed.filter { TrashRules.isRoot($0.row.record, $0.row.deletionBatchId) }
             .map { item in
                 let (text, horseId) = describe(item.row.record, source: source)
                 return TrashEntry(
@@ -91,6 +91,7 @@ public enum TrashCatalog {
         case let reminder as LocalReminder: return ("Termin \(date(reminder.dueDate)): \(reminder.title)", reminder.horseId)
         case let attachment as LocalAttachment: return ("Załącznik: \(attachment.fileName)", attachment.horseId)
         case let recording as LocalTrainingRecording: return ("Nagranie jazdy \(date(recording.trainingDate))", recording.horseId)
+        case let profile as LocalHorseRideProfile: return ("Parametry jazd konia", profile.horseId)
         default: return (record.recordType.rawValue, nil)
         }
     }

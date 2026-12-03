@@ -30,7 +30,8 @@ public enum ApiRecordMapping {
         case .horseRideProfile:
             return rideProfileRecord(fromHorse: json)
         case .rideDefaults:
-            guard let data = try? json.data(), let defaults = try? JSONDecoder().decode(RideDefaults.self, from: data) else { return nil }
+            // Liczby ze skalą zapisu, gdy `json` pochodzi z `parseKeepingScale` — `JSONDecoder` czytałby je przez `Double`.
+            guard let defaults = try? RideDefaults(json: json) else { return nil }
             return defaults.toRecord()
         case .horse:
             if case let .object(finance)? = fields.removeValue(forKey: "finance") {
@@ -80,8 +81,7 @@ public enum ApiRecordMapping {
     /// `rideProfile` (serwer 2.x, `/api/v1`). Wersja i czasy — konia.
     public static func rideProfileRecord(fromHorse json: JSONValue) -> LocalHorseRideProfile? {
         guard case let .object(fields) = json, let horseId = fields["id"]?.stringValue,
-              let profileJSON = fields["rideProfile"], case .object = profileJSON,
-              let data = try? profileJSON.data(), let profile = try? JSONDecoder().decode(RideProfile.self, from: data),
+              let profileJSON = fields["rideProfile"], case .object = profileJSON, let profile = try? RideProfile(json: profileJSON),
               let createdText = fields["createdAt"]?.stringValue, let createdAt = LocalDateTime(createdText),
               let updatedText = fields["updatedAt"]?.stringValue, let updatedAt = LocalDateTime(updatedText) else { return nil }
         return LocalHorseRideProfile(horseId: horseId, profile: profile, createdAt: createdAt, updatedAt: updatedAt, version: fields["version"]?.intValue ?? 0)
@@ -109,9 +109,7 @@ public enum ApiRecordMapping {
             for key in financeKeys { finance[key] = fields.removeValue(forKey: key) ?? .null }
             if includeFinance { fields["finance"] = .object(finance) }
             if !includePhoto { fields.removeValue(forKey: "photoAttachmentId") }
-            if let rideProfile, let data = try? JSONEncoder().encode(rideProfile), let profile = try? JSONValue.parse(data) {
-                fields["rideProfile"] = profile
-            }
+            if let rideProfile { fields["rideProfile"] = rideProfile.toJSON() }
         case .training:
             var coaching: [String: JSONValue] = [:]
             for key in coachingKeys { coaching[key] = fields.removeValue(forKey: key) ?? .null }

@@ -15,12 +15,19 @@ enum TrashRules {
         .vetVisit: "VetVisit", .farrierVisit: "FarrierVisit", .physioVisit: "PhysioVisit", .specialistVisit: "SpecialistVisit", .competitionStart: "CompetitionStart",
     ]
 
+    /// Korzeń partii. Parametry jazd konia mają `id` konia — nie mogą uchodzić za korzeń, którego `id` to to samo.
+    static func isRoot(_ record: any LocalRecord, _ rootId: String?) -> Bool {
+        record.id == rootId && record.recordType != .horseRideProfile
+    }
+
     /// Zależni (aktywni) od `root`: koń → jego wpisy i terminy, zawody → starty, wizyta/start → jej termin, każdy właściciel → załączniki.
     private static func dependents(_ session: RuleSession, of root: any LocalRecord) throws -> [any LocalRecord] {
         var result: [any LocalRecord] = []
         switch root.recordType {
         case .horse:
             for type in horseOwned { result += try session.records(type, horseId: root.id) }
+            // Parametry jazd konia (rekord o `id` konia) idą do kosza razem z koniem i wracają z nim ([K] 6.2).
+            result += try session.records(.horseRideProfile, horseId: root.id)
         case .competition:
             result += try session.ownerRecords(.competitionStart, root.id)
         case .training:
@@ -58,7 +65,7 @@ enum TrashRules {
         guard let row = try session.row(type, id) else { throw session.notFound(type.rawValue, id) }
         let batch = try collect(session, root: row.record)
         let deletedIds = Set(batch.map(\.id))
-        for record in batch { try session.trash(record, batchId: id, primary: record.id == id) }
+        for record in batch { try session.trash(record, batchId: id, primary: isRoot(record, id)) }
         try reopenRemindersCompleted(by: deletedIds, session)
         try clearDeletedHorsePhotos(batch, session)
         return id
@@ -110,7 +117,7 @@ enum TrashRules {
         }
         // Korzeń (id partii) pierwszy, żeby rekordy zależne widziały rodzica jako aktywnego.
         for row in rows.sorted(by: { $0.record.id == batchId && $1.record.id != batchId }) {
-            try session.untrash(row.record, primary: row.record.id == batchId)
+            try session.untrash(row.record, primary: isRoot(row.record, batchId))
         }
     }
 }

@@ -51,6 +51,14 @@ struct SyncMergerTests {
         #expect(SyncMerger.absent(local: meta(.pending, base: 2), hasOperation: false) == .remove)
     }
 
+    @Test func aLocalRideRecordIsKeptWhenTheExportDoesNotHaveIt() {
+        for type in RecordType.addedIn30 {
+            #expect(SyncMerger.absent(local: meta(.local), hasOperation: false, type: type) == .keep)
+            #expect(SyncMerger.absent(local: meta(.synced), hasOperation: false, type: type) == .remove)
+        }
+        #expect(SyncMerger.absent(local: meta(.local), hasOperation: false, type: .note) == .remove)
+    }
+
     // MARK: Eksport przyrostowy (schemat 1.5)
 
     private let incremental = """

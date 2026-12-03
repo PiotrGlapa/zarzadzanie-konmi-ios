@@ -70,6 +70,9 @@ public struct ExportHeader: Hashable, Sendable {
         self.appVersion = appVersion
         self.scope = scope
     }
+
+    /// Plik schematu 1.6 lub nowszego niesie jazdy (`trainingRecordings`, `horseRideProfiles`, `rideDefaults`).
+    public var carriesRides: Bool { RideExport.supportsRides(schemaVersion) }
 }
 
 /// Rekord, który w eksporcie przyrostowym opuścił dane (schemat 1.5): przeniesiony do kosza (`trashed[]`) albo usunięty na stałe

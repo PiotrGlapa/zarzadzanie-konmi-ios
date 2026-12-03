@@ -145,6 +145,15 @@ public enum RecordType: String, Codable, Sendable, CaseIterable {
         }
     }
 
+    /// Rodzaje dodane w 3.0 (jazdy): program bez jazd (2.x, eksport 1.5) ich nie zna, więc ich brak w danych nic nie znaczy (decyzja A6).
+    public static let addedIn30: Set<RecordType> = [.trainingRecording, .horseRideProfile, .rideDefaults]
+
+    /// Czy oba rodzaje to jeden zasób programu o wspólnej wersji: koń i jego parametry jazd to `horses/{id}` (`HORSE_RESOURCE` Androida).
+    public func isSameResource(as other: RecordType) -> Bool {
+        let horse: Set<RecordType> = [.horse, .horseRideProfile]
+        return self == other || (horse.contains(self) && horse.contains(other))
+    }
+
     /// Rodzaj z nazwy typu w `trashed[]` i `purged[]` schematu 1.5 (`DictionaryItem` to słownik); `nil` — typ nieznany telefonowi.
     public static func fromRemovalType(_ name: String) -> RecordType? {
         name == "DictionaryItem" ? .dictionary : RecordType(rawValue: name)
