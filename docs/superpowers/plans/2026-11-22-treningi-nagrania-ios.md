@@ -364,7 +364,7 @@
 
 - [x] **Step 1: Testy** — cztery testy [PLAN-A] Task 22 Step 1 (`polylinesBreakAtPauses`, `consecutiveSameGaitPointsShareOnePolyline`, `nearestPointInfo`, `pinsOnlyForMediaWithLocationInsideRideTime`); migawka legendy i przełącznika (sama mapa nie jest migawkowana — kafle z sieci).
 - [x] **Step 2:** Implementacja; push → PASS.
-- [ ] **Step 3:** Kompilacja częściowa „Deweloper”; właściciel sprawdza ślad na satelicie ([WYM] 10.2).
+- [ ] **Step 3:** (pominięty — decyzja właściciela 2026-12-03: testy na telefonie dopiero po zakończeniu prac) Kompilacja częściowa „Deweloper”; właściciel sprawdza ślad na satelicie ([WYM] 10.2).
 - [x] **Step 4: Commit** — `feat(map): mapa jazdy MapKit z chodami, pinezkami i przelacznikiem widoku`
 
 ### Task 24: Eksport GPX = [PLAN-A] Task 23
