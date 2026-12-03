@@ -322,6 +322,18 @@ struct AttachmentOperationTests {
         #expect(history.first?.outcome == .sent)
     }
 
+    @Test func onlySentOrLocalAttachmentsCountAsSaved() async throws {
+        // Pinezki mapy jazdy biorą się z zapisanych załączników (Android `AttachmentItem.Saved`) — czekający w kolejce nie daje pinezki.
+        let online = try makeSetup()
+        let queued = try await online.attachments.add(AttachmentOwner(type: .note, id: "srv-n1", horseId: "h1"), [try invoice(online)])
+        #expect(try await online.attachments.attachments(ownerId: "srv-n1").map(\.id) == queued)
+        #expect(try await online.attachments.savedAttachments(ownerId: "srv-n1").isEmpty)
+
+        let standalone = try makeSetup(mode: .standalone)
+        let local = try await standalone.attachments.add(AttachmentOwner(type: .note, id: "n1", horseId: "h1"), [try invoice(standalone)])
+        #expect(try await standalone.attachments.savedAttachments(ownerId: "n1").map(\.id) == local)
+    }
+
     @Test func standaloneKeepsTheFileInTheStoreAndPinned() async throws {
         let setup = try makeSetup(mode: .standalone)
         let pending = try await invoice(setup)

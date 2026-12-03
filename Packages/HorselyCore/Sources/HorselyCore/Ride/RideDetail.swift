@@ -136,7 +136,14 @@ public enum RideDetail {
     }
 
     /// Chód w sekundzie jazdy: ostatni segment, który się w niej zaczął; przed pierwszym — pierwszy; brak segmentów — `nil`.
-    private static func gait(_ sorted: [GaitSegment], atSecond second: Double) -> Gait? {
-        (sorted.last { Double($0.startOffsetSeconds) <= second } ?? sorted.first)?.gait
+    /// `sorted` — rosnąco po `startOffsetSeconds`; szukanie połówkowe, bo ślad długiej jazdy pyta o chód dziesiątki tysięcy razy.
+    static func gait(_ sorted: [GaitSegment], atSecond second: Double) -> Gait? {
+        guard !sorted.isEmpty else { return nil }
+        var low = 0, high = sorted.count
+        while low < high {
+            let middle = (low + high) / 2
+            if Double(sorted[middle].startOffsetSeconds) <= second { low = middle + 1 } else { high = middle }
+        }
+        return sorted[max(low - 1, 0)].gait
     }
 }

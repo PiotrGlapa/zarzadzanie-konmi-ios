@@ -601,6 +601,16 @@ public final class AttachmentStore: Sendable {
         }
     }
 
+    /// Załączniki wpisu już zapisane — bez czekających w kolejce na wysłanie (Android `AttachmentItem.Saved`); z nich powstają pinezki
+    /// mapy jazdy. W trybie samodzielnym to wszystkie załączniki wpisu.
+    public func savedAttachments(ownerId: String) async throws -> [LocalAttachment] {
+        let all = try await attachments(ownerId: ownerId)
+        let queued = try await store.read { access in
+            Set(try access.operations().filter { $0.kind == .createAttachment }.compactMap(\.recordId))
+        }
+        return all.filter { !queued.contains($0.id) }
+    }
+
     /// Wszystkie załączniki konia — jego własne i wpisów (zakładka „Załączniki” karty konia), od najnowszego.
     public func attachments(horseId: String) async throws -> [LocalAttachment] {
         try await store.read { access in
