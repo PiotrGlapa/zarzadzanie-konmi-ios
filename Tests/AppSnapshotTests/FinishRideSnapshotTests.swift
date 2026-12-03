@@ -72,10 +72,17 @@ enum FinishRideFixtures {
             guard let pause else { return true }
             return second <= pause.0 || second >= pause.1
         }
-        let points = moments.map { second in
-            TrackPoint(
-                tMillis: start + Int64(second) * 1_000, lat: 52.0 + 0.0012 * sin(Double(second) / 600), lon: 21.0 + 0.0025 * cos(Double(second) / 600),
-                altM: 100, speedMs: 2.2, hAccM: 5, cadence: nil, intensity: nil
+        // Pętla ok. 150 m promienia: stęp (1,5 m/s), kłus (3,5 m/s) i krótki galop (6 m/s) na zmianę — pasek chodów ma wszystkie kolory.
+        var travelled = 0.0
+        var previous = 0
+        let points = moments.map { second -> TrackPoint in
+            let speed = Self.speed(at: second)
+            travelled += speed * Double(second - previous)
+            previous = second
+            let angle = travelled / 150
+            return TrackPoint(
+                tMillis: start + Int64(second) * 1_000, lat: 52.0 + 0.00135 * sin(angle), lon: 21.0 + 0.0022 * cos(angle),
+                altM: 100, speedMs: speed, hAccM: 5, cadence: nil, intensity: nil
             )
         }
         let pauses = pause.map { [Pause(startMillis: start + Int64($0.0) * 1_000, endMillis: start + Int64($0.1) * 1_000)] } ?? []
@@ -93,6 +100,15 @@ enum FinishRideFixtures {
             endedAt: Date(timeIntervalSince1970: TimeInterval(ended) / 1000), timeZone: "Europe/Warsaw", media: files,
             tooShort: FinishedRide.isTooShort(stats, pointCount: points.count), params: params
         )
+    }
+
+    /// Prędkość w danej sekundzie jazdy: co 10 min — 6 min stępa, 3 min kłusa i 1 min galopu.
+    private static func speed(at second: Int) -> Double {
+        switch second % 600 {
+        case ..<360: 1.5
+        case ..<540: 3.5
+        default: 6.0
+        }
     }
 
     static func type(_ id: String, _ name: String, active: Bool = true) -> LocalDictionaryItem {
