@@ -418,9 +418,9 @@
 **Interfaces:**
 - Produces: Ustawienia jak [PLAN-A] Task 26 (opisy PAR-02 dosłownie, przykład na żywo, „Rodzaj treningu dla nagranych jazd”, „Pobieraj pogodę do jazd”, „Pokazuj instrukcję noszenia telefonu”). Zakładka „Jazdy” (Android 3.0.2): wiersze tabeli — nazwa po lewej, wartość po prawej, linie rozdzielające (`DividedList`); wartość własna pogrubiona, odziedziczona przygaszona z dopiskiem „domyślne”; „Ustaw własne” otwiera formularz, „Przywróć domyślne”.
 
-- [ ] **Step 1: Testy** — lista [PLAN-A] Task 26 Step 1 oraz migawki `ridesTabTableOwnBoldInheritedDimmed`, `passportHasNoRideParameters`.
+- [x] **Step 1: Testy** — lista [PLAN-A] Task 26 Step 1 oraz migawki `ridesTabTableOwnBoldInheritedDimmed`, `passportHasNoRideParameters`.
 - [ ] **Step 2:** Implementacja; push → PASS.
-- [ ] **Step 3: Commit** — `feat(rides): ekrany progow chodow i parametrow obciazenia, zakladka Jazdy konia`
+- [x] **Step 3: Commit** — `feat(rides): ekrany progow chodow i parametrow obciazenia, zakladka Jazdy konia`
 
 ---
 
