@@ -344,9 +344,9 @@
 - Modify: `App/Features/Entries/{EntryDetailView,EntryFormView}.swift` (blokada konia i daty NAG-25), `App/Features/Entries/TimelineRow.swift` i wiersz listy treningów (ikona trasy, dystans), `App/Features/Reports/Charts/*` (wykres wysokości i prędkości — istniejące wykresy, jeśli obsługują serie liniowe; inaczej Swift Charts `LineMark`)
 - Test: `Tests/AppSnapshotTests/RideStatsSnapshotTests.swift`, `HorselyKit/Tests/HorselyKitTests/TrainingWithRecordingTests.swift`
 
-- [ ] **Step 1: Testy** — lista [PLAN-A] Task 20 Step 1 (migawki sekcji w trybie jasnym i ciemnym, Dynamic Type XXL).
-- [ ] **Step 2:** Implementacja; push → PASS.
-- [ ] **Step 3: Commit** — `feat(trainings): statystyki jazdy w szczegolach treningu i blokada konia/daty`
+- [x] **Step 1: Testy** — lista [PLAN-A] Task 20 Step 1 (migawki sekcji w trybie jasnym i ciemnym, Dynamic Type XXL).
+- [x] **Step 2:** Implementacja; push → PASS.
+- [x] **Step 3: Commit** — `feat(trainings): statystyki jazdy w szczegolach treningu i blokada konia/daty`
 
 ---
 
