@@ -259,11 +259,13 @@ final class TrainingsRideSettingsSnapshotTests: XCTestCase {
             let model = await RideSettingsFixtures.ridesModel(environment, horseId: grom.id)
             await assertSettledScreen(tab(model, environment), name: "rides-tab-table", variant: variant)
         }
-        // Dół zakładki: przykład z wartościami konia i przyciski „Ustaw własne” / „Przywróć domyślne”.
-        let environment = makeEnvironment(mode: .standalone, variant: .light)
+        // Duży tekst: same wiersze (wartość pod nazwą) i dół zakładki z przykładem i przyciskami.
+        let environment = makeEnvironment(mode: .standalone, variant: .xxxl)
         let grom = try await RideSettingsFixtures.seed(environment)
         let model = await RideSettingsFixtures.ridesModel(environment, horseId: grom.id)
-        await assertSettledScreen(tab(model, environment, anchor: .bottom), name: "rides-tab-table-bottom", variant: .light)
+        let rows = ScrollView { DividedList(model.rows) { RideValueRow(value: $0) } }.background(HorselyColor.background)
+        await assertSettledScreen(rows, name: "rides-value-rows", variant: .xxxl)
+        await assertSettledScreen(tab(model, environment, anchor: .bottom), name: "rides-tab-table-bottom", variant: .xxxl)
     }
 
     /// Edycja: pole własne z „Przywróć domyślne”, puste z podpowiedzią „(domyślne)”, błąd pod polem.
@@ -275,7 +277,8 @@ final class TrainingsRideSettingsSnapshotTests: XCTestCase {
             model.startEditing()
             model.setText(.walkMax, "1")
             _ = await model.save(using: environment)
-            await assertSettledScreen(tab(model, environment), name: "rides-tab-edit", variant: variant)
+            // Przy dużym tekście góra zakładki to same opisy — migawka pokazuje dół z polami i przyciskami „Zapisz” / „Anuluj”.
+            await assertSettledScreen(tab(model, environment, anchor: variant == .xxxl ? .bottom : .top), name: "rides-tab-edit", variant: variant)
         }
     }
 

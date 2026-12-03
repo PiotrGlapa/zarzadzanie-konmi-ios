@@ -258,18 +258,24 @@ struct RidesTab: View {
     }
 }
 
-/// Wiersz tabeli: nazwa parametru po lewej, wartość po prawej. Wartość własna jest pogrubiona, odziedziczona — przygaszona
-/// z dopiskiem „domyślne”. Czytnik ekranu czyta wiersz jako całość.
+/// Wiersz tabeli: nazwa parametru po lewej, wartość po prawej (przy dużym tekście dostępności — wartość pod nazwą). Wartość
+/// własna jest pogrubiona, odziedziczona — przygaszona z dopiskiem „domyślne”. Czytnik ekranu czyta wiersz jako całość.
 struct RideValueRow: View {
     let value: RideFieldValue
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: Spacing.beforeSection) {
+        // Przy największych rozmiarach tekstu dwie kolumny łamałyby słowa w środku.
+        let stacked = typeSize.isAccessibilitySize
+        let layout = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+            : AnyLayout(HStackLayout(spacing: Spacing.beforeSection))
+        layout {
             Text(RideTexts.label(value.field))
                 .font(.body)
                 .foregroundStyle(HorselyColor.onBackground)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            VStack(alignment: .trailing, spacing: 2) {
+            VStack(alignment: stacked ? .leading : .trailing, spacing: 2) {
                 Text(RideTexts.value(value.field, value.text))
                     .font(.body.weight(value.isOwn ? .semibold : .regular))
                     .foregroundStyle(value.isOwn ? HorselyColor.onBackground : HorselyColor.onSurfaceVariant)
@@ -277,7 +283,8 @@ struct RideValueRow: View {
                     Text("ride_default_marker").font(.caption.weight(.medium)).foregroundStyle(HorselyColor.onSurfaceVariant)
                 }
             }
-            .multilineTextAlignment(.trailing)
+            .multilineTextAlignment(stacked ? .leading : .trailing)
+            .frame(maxWidth: stacked ? .infinity : nil, alignment: .leading)
         }
         .padding(.horizontal, Spacing.screenEdge)
         .padding(.vertical, Spacing.between)
