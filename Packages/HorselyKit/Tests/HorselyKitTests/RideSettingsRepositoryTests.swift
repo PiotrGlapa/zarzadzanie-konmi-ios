@@ -116,6 +116,12 @@ struct RideSettingsRepositoryTests {
         #expect(await resolver.resolve(conflict.id, .keepMine, confirmed: true) == .done)
     }
 
+    private func acceptTheirs(_ setup: Setup) async throws {
+        let conflict = try #require(try await conflicts(setup).first)
+        let resolver = ConflictResolver(store: setup.store, client: setup.client, capabilities: { Self.full })
+        #expect(await resolver.resolve(conflict.id, .acceptTheirs, confirmed: true) == .done)
+    }
+
     private func problem(_ work: () async throws -> Void) async -> RideSettingsWriteError? {
         do {
             try await work()
@@ -300,6 +306,27 @@ struct RideSettingsRepositoryTests {
         #expect(setup.program.requests("PUT", "settings/ride-defaults").last?.header("If-Match") == "\"2\"")
         #expect(try await setup.repository.currentDefaults().heavyRidePoints == 75)
         #expect(try await operations(setup).isEmpty)
+    }
+
+    @Test func acceptingTheProgramDefaultsReplacesMineAndDropsTheOperation() async throws {
+        let setup = try makeSetup()
+        try await seedDefaults(setup, changed { $0.version = 1 })
+        setup.program.on("PUT", "settings/ride-defaults", versionConflict(defaultsJSON(version: 2) { $0.heavyRidePoints = 99; $0.loadWeightTrot = Decimal(string: "2.5")! }))
+        try await setup.repository.saveDefaults(changed { $0.heavyRidePoints = 75 })
+        _ = await setup.processor.processAll()
+
+        try await acceptTheirs(setup)
+        _ = await setup.processor.processAll()
+
+        let row = try #require(try await setup.store.get(.rideDefaults, id: LocalRideDefaults.ID))
+        #expect(row.syncState == .synced)
+        #expect(row.version == 2)
+        let current = try await setup.repository.currentDefaults()
+        #expect(current.heavyRidePoints == 99)
+        #expect(current.loadWeightTrot == Decimal(string: "2.5"))
+        #expect(try await operations(setup).isEmpty)
+        #expect(try await conflicts(setup).isEmpty)
+        #expect(setup.program.requests("PUT", "settings/ride-defaults").count == 1, "moja wersja nie wraca do programu")
     }
 
     // MARK: Profil konia w kolejce
@@ -506,6 +533,26 @@ struct RideSettingsRepositoryTests {
         #expect(last.json?["notes"]?.stringValue == "z programu")
         #expect(last.json?["rideProfile"]?["gaitWalkMaxKmh"]?.intValue == 8)
         #expect(try await operations(setup).isEmpty)
+    }
+
+    @Test func acceptingTheProgramProfileReplacesMineAndDropsTheOperation() async throws {
+        let setup = try makeSetup()
+        try await seedHorse(setup)
+        setup.program.on("PUT", "horses/h1", versionConflict(horseJSON(version: 2, notes: "z programu", profile: #"{"gaitWalkMaxKmh":9,"loadWarnPercent":20}"#)))
+        try await setup.repository.saveProfile(horseId: "h1", profile: RideProfile(gaitWalkMaxKmh: 8))
+        _ = await setup.processor.processAll()
+        #expect(try await conflicts(setup).first?.recordType == .horseRideProfile)
+
+        try await acceptTheirs(setup)
+        _ = await setup.processor.processAll()
+
+        let row = try #require(try await setup.store.get(.horseRideProfile, id: "h1"))
+        #expect(row.syncState == .synced)
+        #expect(row.version == 2)
+        #expect(try await setup.repository.currentProfile(horseId: "h1") == RideProfile(gaitWalkMaxKmh: 9, loadWarnPercent: 20))
+        #expect(try await operations(setup).isEmpty)
+        #expect(try await conflicts(setup).isEmpty)
+        #expect(setup.program.requests("PUT", "horses/h1").count == 1, "moja wersja nie wraca do programu")
     }
 
     @Test func aProfileTheProgramAlreadyHasIsAcknowledgedWithoutAConflict() async throws {
