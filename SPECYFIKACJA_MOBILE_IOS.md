@@ -1895,6 +1895,7 @@ Kryteria wersji 2.0.1: **SC-001** pliki wzorcowe programu 2.0.0 (słowniki, koń
 - **Dotknięcie śladu** (czas, prędkość, chód): promień to 24 pt ekranu przeliczone przez MapKit (`MapProxy`), nie wzór z poziomu
   przybliżenia. Kamera dopasowuje się do obszaru śladu; pełny ekran pozwala przesuwać, przybliżać i obracać mapę, bez pochylania.
 - **Długa jazda**: rysowane polilinie są upraszczane do ok. 2000 punktów (granice chodów i pauz zostają), jak w Androidzie.
+- **Duży tekst**: legenda, przełącznik i informacja o punkcie nad mapą rosną najwyżej do ok. 200 %, żeby nie zasłonić śladu.
 
 ### 9.2 Zgody w `Info.plist`
 

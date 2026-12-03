@@ -294,6 +294,9 @@ struct RideMapScreen: View {
 
 /// Mapa na pełnym ekranie: ślad, pinezki, informacja o punkcie, przełącznik widoku i legenda.
 struct RideMapContent: View {
+    /// Nad mapą miejsca jest mało: przy największym tekście legenda i informacja o punkcie nie mogą zasłonić śladu (około 200%).
+    private static let overlayTypeSizes = ...DynamicTypeSize.accessibility2
+
     let model: RideMapModel
     var onOpenPin: (MapPin) -> Void = { _ in }
 
@@ -319,10 +322,12 @@ struct RideMapContent: View {
                 GaitLegend(gaits: model.gaits)
             }
             .padding(Spacing.screenEdge)
+            .dynamicTypeSize(Self.overlayTypeSizes)
         }
         .overlay(alignment: .bottom) {
             if let selected {
                 PointBalloon(info: selected)
+                    .dynamicTypeSize(Self.overlayTypeSizes)
                     .padding(.horizontal, Spacing.screenEdge)
                     // Podpis map Apple w lewym dolnym rogu zostaje widoczny.
                     .padding(.bottom, 32)

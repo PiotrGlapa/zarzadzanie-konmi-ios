@@ -228,9 +228,10 @@ final class TrainingsRideMapSnapshotTests: XCTestCase {
         NavigationStack { RideMapScreen(state: state) }.environment(\.rideMapTiles, false)
     }
 
-    /// Przełącznik widoku, legenda, znaczniki (start, meta, zdjęcie, film, dotknięty punkt) i informacja o punkcie.
+    /// Przełącznik widoku, legenda, znaczniki (start, meta, zdjęcie, film, dotknięty punkt) i informacja o punkcie. Przewijane od góry,
+    /// żeby przy tekście 200 % przełącznik i legenda nie wypadły poza ekran.
     func testSwitcherLegendAndPointInfo() {
-        let controls = VStack(spacing: Spacing.screenEdge) {
+        let stack = VStack(spacing: Spacing.screenEdge) {
             MapTypeSwitcher(selection: .constant(.satellite))
             GaitLegend(gaits: [.stop, .walk, .trot, .canter])
             HStack(spacing: Spacing.screenEdge) {
@@ -242,18 +243,17 @@ final class TrainingsRideMapSnapshotTests: XCTestCase {
             }
             PointBalloon(info: PointInfo(elapsedSeconds: 125, speedKmh: 7.9, gait: .trot, position: GeoPoint(lat: 52, lon: 21), distanceMeters: 1))
             PointBalloon(info: PointInfo(elapsedSeconds: 5, speedKmh: nil, gait: nil, position: GeoPoint(lat: 52, lon: 21), distanceMeters: 1))
-            Spacer()
         }
         .padding(Spacing.screenEdge)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(HorselyColor.surfaceVariant)
+        let controls = ScrollView { stack.frame(maxWidth: .infinity) }.background(HorselyColor.surfaceVariant)
         for variant in SnapshotVariant.allCases {
             assertScreen(controls, name: "ride-map-controls", variant: variant)
         }
     }
 
+    /// Ekran mapy z przełącznikiem i legendą nad śladem; przy tekście 200 % napisy nad mapą są ograniczone i ślad zostaje widoczny.
     func testMapScreenWithoutTiles() {
-        for variant in [SnapshotVariant.light, .dark] {
+        for variant in SnapshotVariant.allCases {
             assertScreen(screen(.ready(model)), name: "ride-map-screen", variant: variant)
         }
     }
