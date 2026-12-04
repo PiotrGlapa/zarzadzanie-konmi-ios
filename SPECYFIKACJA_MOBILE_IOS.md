@@ -2051,6 +2051,10 @@ rozstrzyganie „z programu czy z telefonu” jak w Androidzie 3.0.2; różnice:
 - **Odświeżanie**: raport wczytuje się od nowa po zmianie filtrów, po powrocie na ekran, po nowych danych pobranych z programu
   i po „Spróbuj ponownie” na karcie błędu. Jak w pozostałych raportach iOS nie ma przycisku „Wczytaj raport ponownie” na górnym
   pasku.
+- **Zmiana filtrów**: do czasu raportu dla nowych filtrów zamiast poprzedniego jest wskaźnik postępu, a eksport jest wyłączony
+  (Android zostawia poprzedni raport ze wskaźnikiem w karcie filtrów, a eksport wczytuje raport od nowa).
+- **Napisy na wykresach** (osie, legenda) rosną z rozmiarem tekstu tylko do XXXL, bez rozmiarów dostępności — większe
+  nachodzą na siebie; liczby są też w kartach sekcji i w opisie dla VoiceOver.
 - **„Mapa tras”** to mapa satelitarna MapKit bez gestów. MapKit jest w systemie zawsze, więc nie ma komunikatu „Mapa
   niedostępna” ani rysunku tras zastępującego mapę (Android bez klucza map albo Usług Google Play).
 - **Filtry** w arkuszu to systemowe listy wyboru (koń, jeździec, rodzaj treningu, okres), jak w pozostałych raportach iOS.

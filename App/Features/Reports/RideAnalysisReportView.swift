@@ -143,9 +143,7 @@ struct RideAnalysisReportView: View {
     @Environment(AppEnvironment.self) private var environment
     @State private var filter: RideReportFilter
     @State private var names = SectionNames()
-    @State private var load: ReportLoad<RideAnalysisReport> = .loading
-    @State private var failureTitleKey: String?
-    @State private var pdfCharts: [ChartImage] = []
+    @State private var model = RideReportModel()
     @State private var routes: RideRoutesModel?
     @State private var retries = 0
     @State private var opened: EntryRoute?
@@ -166,6 +164,9 @@ struct RideAnalysisReportView: View {
         let query = filter.query(today: today)
         let horses = ReportOptions.horses(environment)
         let horseNames = Dictionary(horses.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        // Wynik innego zapytania niż bieżące to dla ekranu postęp: bez liczb, mapy i eksportu (`RideReportModel`).
+        let shown = model.state(for: query)
+        let load = shown.load
         let report = load.report
         let table: TabularReport? = report.map { RideAnalysisCsv.table($0) }
         let pdfTable: TabularReport? = report.map { RideAnalysisTexts.pdfTable($0) }
@@ -177,8 +178,8 @@ struct RideAnalysisReportView: View {
         let fileName = ReportFormat.fileName(ReportTexts.rideAnalysisTitle, today: today, fromMemory: load.fromMemory, fetchedAt: load.fetchedAt)
         ReportScaffold(
             titleKey: "reports_ride_analysis", table: table, isEmpty: (report?.rideCount ?? 0) == 0, fromMemory: load.fromMemory,
-            fetchedAt: load.fetchedAt, filterLines: filterLines, failure: load.failure, loading: load.isLoading, pdfCharts: pdfCharts,
-            fileName: fileName, showsTotals: false, showsRows: false, pdfTable: pdfTable, failureTitleKey: failureTitleKey,
+            fetchedAt: load.fetchedAt, filterLines: filterLines, failure: load.failure, loading: load.isLoading, pdfCharts: shown.pdfCharts,
+            fileName: fileName, showsTotals: false, showsRows: false, pdfTable: pdfTable, failureTitleKey: shown.failureTitleKey,
             onRetry: { retries += 1 }
         ) {
             if let report {
@@ -209,28 +210,9 @@ struct RideAnalysisReportView: View {
     }
 
     private func reload(_ query: RideAnalysisQuery) async {
-        // Pokazany raport zostaje do czasu nowego wyniku; po błędzie widać postęp.
-        if load.report == nil { load = .loading }
-        let result: ReportLoad<RideAnalysisReport>
-        var title: String?
-        do {
-            let value = try await environment.reports.rideAnalysis(query)
-            result = .loaded(value.report, fromMemory: value.fromMemory, fetchedAt: value.fetchedAt)
-        } catch {
-            let failure = RideReportFailure(error)
-            result = .failed(failure.message)
-            title = failure.titleKey
-        }
-        guard !Task.isCancelled else { return }
-        load = result
-        failureTitleKey = title
-        guard let report = result.report else {
-            pdfCharts = []
-            return
-        }
-        let model = routes ?? RideRoutesModel(recordings: environment.recordings)
-        routes = model
-        model.show(report.routes)
-        pdfCharts = RideChartView.images(report)
+        guard let report = await model.reload(query, fetch: { try await environment.reports.rideAnalysis($0) }) else { return }
+        let map = routes ?? RideRoutesModel(recordings: environment.recordings)
+        routes = map
+        map.show(report.routes)
     }
 }

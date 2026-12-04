@@ -5,6 +5,10 @@ import SwiftUI
 // Wykresy raportu „Analiza jazd” (RAJ-02 p. 1–3, Android `ChartSpec.Bars`/`ChartSpec.Trend`) z danych `RideAnalysisCharts`; te same widoki
 // rysują ekran i obrazy do PDF.
 
+/// Napisy na wykresach (osie, legenda) rosną z tekstem tylko do tego rozmiaru — większe nachodzą na siebie; liczby są też w kartach
+/// sekcji i w opisie dla VoiceOver.
+private let rideChartTypeSizes: PartialRangeThrough<DynamicTypeSize> = ...DynamicTypeSize.xxxLarge
+
 /// Czas albo dystans w chodach według miesięcy: słupki skumulowane w kolorach chodów (jak na mapie), oś z jednostką.
 struct RideBarChartView: View {
     let chart: RideBarChart
@@ -37,6 +41,7 @@ struct RideBarChartView: View {
             }
             .chartLegend(position: .bottom, alignment: .leading)
             .frame(height: 220)
+            .dynamicTypeSize(rideChartTypeSizes)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(chart.description)
@@ -54,11 +59,51 @@ struct RideBarChartView: View {
     }
 }
 
+/// Oś dat wykresu liniowego jak w Androidzie (`ChartRenderer.drawLines`): podpisane są tylko najwcześniejsza i najpóźniejsza data
+/// w formacie aplikacji, a jedyna data stoi pośrodku. Oś zostawiona Swift Charts przy jednej dacie albo krótkim zakresie schodzi do godzin.
+@MainActor
+struct RideDateAxis {
+    struct Tick: Equatable {
+        let date: Date
+        let label: String
+        /// Punkt napisu stojący przy znaczniku: skrajne napisy rosną do środka wykresu, więc nie są ucinane.
+        let anchor: UnitPoint
+    }
+
+    let ticks: [Tick]
+    /// Zakres osi z marginesem, żeby skrajne znaczniki punktów mieściły się na wykresie (przy jednej dacie — dzień w obie strony).
+    let domain: ClosedRange<Date>
+
+    init(_ days: [LocalDate]) {
+        let first = days.min() ?? LocalDate(dayNumber: 0)
+        let last = days.max() ?? first
+        let start = LineChartView.date(first)
+        let end = LineChartView.date(last)
+        let margin = first == last ? 86_400 : end.timeIntervalSince(start) * 0.04
+        domain = start.addingTimeInterval(-margin) ... end.addingTimeInterval(margin)
+        if first == last {
+            ticks = [Tick(date: start, label: Formats.date(first), anchor: .top)]
+        } else {
+            ticks = [
+                Tick(date: start, label: Formats.date(first), anchor: .topLeading),
+                Tick(date: end, label: Formats.date(last), anchor: .topTrailing),
+            ]
+        }
+    }
+
+    /// Znacznik najbliższy wartości z osi.
+    func tick(at date: Date?) -> Tick? {
+        guard let date else { return nil }
+        return ticks.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }
+    }
+}
+
 /// Linie po datach (obciążenie tygodniowe — linia na konia; postęp kondycji — kłus i galop): kolor i kształt znacznika z `paletteIndex`.
 struct RideTrendChartView: View {
     let chart: RideTrendChart
 
     var body: some View {
+        let axis = RideDateAxis(chart.series.flatMap { $0.points.map(\.date) })
         VStack(alignment: .leading, spacing: Spacing.between) {
             Text(chart.title).font(.subheadline.weight(.semibold))
             Chart {
@@ -74,9 +119,19 @@ struct RideTrendChartView: View {
                 }
             }
             .chartForegroundStyleScale(domain: chart.series.map(\.name), range: chart.series.map { ChartPalette.swiftUIColor($0.style.colorIndex) })
+            .chartXScale(domain: axis.domain)
+            .chartXAxis {
+                AxisMarks(values: axis.ticks.map(\.date)) { value in
+                    let tick = axis.tick(at: value.as(Date.self))
+                    AxisGridLine()
+                    AxisTick()
+                    AxisValueLabel(anchor: tick?.anchor, collisionResolution: .disabled) { Text(tick?.label ?? "") }
+                }
+            }
             .chartYScale(domain: .automatic(includesZero: false))
             .chartLegend(position: .bottom, alignment: .leading)
             .frame(height: 220)
+            .dynamicTypeSize(rideChartTypeSizes)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(chart.description)

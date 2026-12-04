@@ -117,6 +117,8 @@ struct TrainingSummaryReportView: View {
             let result = await ReportLoad.run { try await environment.reports.trainingSummary(horseId: selectedHorse, range: range, anchor: day) }
             var rides: RecordedRides?
             if result.report != nil { rides = try? await environment.reports.recordedRides(horseId: selectedHorse, from: period.from, to: period.to) }
+            // Zadanie przerwane w trakcie liczenia wzmianki (nowe filtry) nie nadpisuje nowszego wyniku.
+            guard !Task.isCancelled else { return }
             load = result
             recorded = rides ?? .none
             var images: [ChartImage] = []

@@ -127,6 +127,27 @@ private actor RouteLog {
     }
 }
 
+/// Odpowiedź programu wstrzymana do `open()`.
+@MainActor
+private final class ResponseGate {
+    private var continuation: CheckedContinuation<Void, Never>?
+
+    func wait() async {
+        await withCheckedContinuation { continuation = $0 }
+    }
+
+    /// Czeka, aż ktoś poprosi o odpowiedź.
+    func waitUntilAsked(file: StaticString = #filePath, line: UInt = #line) async {
+        for _ in 0 ..< 1000 where continuation == nil { await Task.yield() }
+        XCTAssertNotNil(continuation, "nikt nie czeka na odpowiedź", file: file, line: line)
+    }
+
+    func open() {
+        continuation?.resume()
+        continuation = nil
+    }
+}
+
 /// Filtry, błędy, treść raportu z danych w telefonie, wzmianka „Z nagraniem” i eksport.
 @MainActor
 final class RideAnalysisLogicTests: XCTestCase {
@@ -151,6 +172,95 @@ final class RideAnalysisLogicTests: XCTestCase {
         let offline = RideReportFailure(ReportNeedsConnection())
         XCTAssertEqual(offline.titleKey, "reports_needs_connection_title")
         XCTAssertEqual(offline.message, tr("reports_needs_connection_hint"))
+    }
+
+    /// Po zmianie filtrów stary raport nie stoi pod nowym opisem (więc nie da się go też wyeksportować), a spóźniona odpowiedź
+    /// poprzedniego zapytania niczego nie nadpisuje. Odświeżenie tego samego zapytania zostawia raport na ekranie.
+    func testFilterChangeShowsProgressAndLateAnswerIsIgnored() async throws {
+        let env = makeEnvironment(mode: .standalone, variant: .light)
+        let seeded = try await RideAnalysisSeed.seed(env)
+        let all = RideReportFilter().query(today: env.dates.today())
+        var filter = RideReportFilter()
+        filter.horseId = seeded.grom
+        let grom = filter.query(today: env.dates.today())
+        let allResult = try await env.reports.rideAnalysis(all)
+        let gromResult = try await env.reports.rideAnalysis(grom)
+        let model = RideReportModel()
+        await model.reload(all) { _ in allResult }
+        XCTAssertEqual(model.state(for: all).load.report?.rideCount, 6)
+        XCTAssertEqual(model.state(for: all).pdfCharts.count, 5)
+
+        // Nowe filtry bez odpowiedzi (jeszcze przed startem wczytywania i w jego trakcie): sam postęp, bez liczb i wykresów do PDF.
+        XCTAssertTrue(model.state(for: grom).load.isLoading)
+        XCTAssertTrue(model.state(for: grom).pdfCharts.isEmpty)
+        let gate = ResponseGate()
+        let slow = Task {
+            await model.reload(grom) { _ in
+                await gate.wait()
+                return gromResult
+            }
+        }
+        await gate.waitUntilAsked()
+        XCTAssertTrue(model.state(for: grom).load.isLoading)
+        XCTAssertNil(model.state(for: grom).load.report)
+        XCTAssertTrue(model.state(for: grom).pdfCharts.isEmpty)
+
+        // Powrót do poprzednich filtrów odpowiada pierwszy; spóźniony raport Groma jest odrzucany.
+        await model.reload(all) { _ in allResult }
+        gate.open()
+        let late = await slow.value
+        XCTAssertNil(late)
+        XCTAssertEqual(model.state(for: all).load.report?.rideCount, 6)
+        XCTAssertTrue(model.state(for: grom).load.isLoading)
+
+        let refresh = Task {
+            await model.reload(all) { _ in
+                await gate.wait()
+                return allResult
+            }
+        }
+        await gate.waitUntilAsked()
+        XCTAssertEqual(model.state(for: all).load.report?.rideCount, 6)
+        gate.open()
+        let refreshed = await refresh.value
+        XCTAssertEqual(refreshed?.rideCount, 6)
+
+        // Błąd nowych filtrów: karta błędu bez starych liczb; ponowienie znów pokazuje postęp.
+        await model.reload(grom) { _ in throw ApiFailure.badResponse }
+        XCTAssertEqual(model.state(for: grom).load.failure, tr("error_server"))
+        XCTAssertNil(model.state(for: grom).failureTitleKey)
+        XCTAssertTrue(model.state(for: grom).pdfCharts.isEmpty)
+        let retry = Task {
+            await model.reload(grom) { _ in
+                await gate.wait()
+                return gromResult
+            }
+        }
+        await gate.waitUntilAsked()
+        XCTAssertTrue(model.state(for: grom).load.isLoading)
+        gate.open()
+        let retried = await retry.value
+        XCTAssertEqual(retried?.rideCount, 5)
+        XCTAssertEqual(model.state(for: grom).load.report?.rideCount, 5)
+    }
+
+    /// Oś dat wykresów liniowych jak w Androidzie: najwcześniejsza i najpóźniejsza data, a jedyna data pośrodku.
+    func testTrendChartDateAxis() throws {
+        let first = try XCTUnwrap(LocalDate("2026-08-31"))
+        let middle = try XCTUnwrap(LocalDate("2026-09-07"))
+        let last = try XCTUnwrap(LocalDate("2026-10-05"))
+        let axis = RideDateAxis([last, middle, first])
+        XCTAssertEqual(axis.ticks.map(\.label), ["31.08.2026", "05.10.2026"])
+        XCTAssertEqual(axis.ticks.map(\.anchor), [.topLeading, .topTrailing])
+        XCTAssertLessThan(axis.domain.lowerBound, try XCTUnwrap(axis.ticks.first).date)
+        XCTAssertGreaterThan(axis.domain.upperBound, try XCTUnwrap(axis.ticks.last).date)
+
+        let single = RideDateAxis([first, first])
+        XCTAssertEqual(single.ticks.map(\.label), ["31.08.2026"])
+        let tick = try XCTUnwrap(single.ticks.first)
+        XCTAssertEqual(tick.anchor, .top)
+        XCTAssertEqual(tick.date.timeIntervalSince(single.domain.lowerBound), 86_400)
+        XCTAssertEqual(single.domain.upperBound.timeIntervalSince(tick.date), 86_400)
     }
 
     func testReportShowsWarningAndRecordsLinkTrainings() async throws {
@@ -376,6 +486,27 @@ final class TrainingsRideAnalysisSnapshotTests: XCTestCase {
                 RideTrendChartView(chart: load)
             }
             await assertSettledScreen(section(content), name: "ride-analysis-charts", variant: variant)
+        }
+    }
+
+    /// Postęp kondycji z jednym miesiącem (sam październik) — jedna data pośrodku osi, nie godziny — i z trzech miesięcy (podpisane
+    /// pierwsza i ostatnia data). Te same widoki są obrazami w PDF.
+    func testConditionProgress() async throws {
+        for variant in SnapshotVariant.allCases {
+            let (env, _) = try await seeded(variant)
+            let year = try await report(env)
+            let query = RideAnalysisQuery(from: LocalDate("2026-10-01"), to: LocalDate("2026-10-31"))
+            let october = try await env.reports.rideAnalysis(query).report
+            XCTAssertEqual(october.condition.count, 1)
+            let oneSpeed = try XCTUnwrap(RideAnalysisCharts.conditionSpeed(october))
+            let speed = try XCTUnwrap(RideAnalysisCharts.conditionSpeed(year))
+            let oneCadence = try XCTUnwrap(RideAnalysisCharts.conditionCadence(october))
+            let content = VStack(alignment: .leading, spacing: Spacing.beforeSection) {
+                RideTrendChartView(chart: oneSpeed)
+                RideTrendChartView(chart: speed)
+                RideTrendChartView(chart: oneCadence)
+            }
+            await assertSettledScreen(section(content), name: "ride-analysis-condition", variant: variant)
         }
     }
 

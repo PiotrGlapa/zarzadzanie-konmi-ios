@@ -100,6 +100,8 @@ struct RiderTrainingsReportView: View {
             }
             var rides: RecordedRides?
             if let report = result.report { rides = try? await environment.reports.recordedRides(trainingIds: report.rows.map(\.trainingId)) }
+            // Zadanie przerwane w trakcie liczenia wzmianki (nowe filtry) nie nadpisuje nowszego wyniku.
+            guard !Task.isCancelled else { return }
             load = result
             recorded = rides ?? .none
             pdfCharts = load.report.map(Self.chartImages) ?? []
