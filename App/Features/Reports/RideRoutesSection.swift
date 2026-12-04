@@ -65,9 +65,9 @@ final class RideRoutesModel {
     }
 
     convenience init(recordings: RecordingRepository) {
-        // MIEJSCE DLA TASKA 30 (TrackFetcher): `track` ma pobrać z programu trasę, której nie ma w telefonie albo której wersja jest
-        // starsza niż `route.version`, a `isLocal` — zwracać `false` także dla takiej nieaktualnej. Do tego czasu mapa pokazuje trasy
-        // obecne w telefonie.
+        // `RecordingRepository.track` czyta trasę z telefonu, a brakującą pobiera z programu, więc limit i „Pobierz pozostałe trasy”
+        // działają. MIEJSCE DLA TASKA 30 (TrackFetcher): pobierać także trasę starszą niż `route.version` (`isLocal` ma wtedy zwracać
+        // `false`) i nie zostawiać w `cache` modelu trasy poprzedniej wersji.
         self.init(track: { await recordings.track($0.recordingId) }, isLocal: { await recordings.hasTrack($0.recordingId) })
     }
 
