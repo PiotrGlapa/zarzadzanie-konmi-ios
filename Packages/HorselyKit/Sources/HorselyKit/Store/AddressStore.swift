@@ -87,7 +87,8 @@ extension RecordAccess {
             dataStamp: try meta(SyncMetaKey.dataStamp),
             nextUpdatedSince: try meta(SyncMetaKey.nextUpdatedSince),
             lastFullAt: try meta(SyncMetaKey.lastFullAt).flatMap(RefreshPlan.parseInstant),
-            forceFull: try meta(SyncMetaKey.forceFull) == "true"
+            forceFull: try meta(SyncMetaKey.forceFull) == "true",
+            trainingRecordingsSince: try meta(SyncMetaKey.trainingRecordingsSince)
         )
     }
 
