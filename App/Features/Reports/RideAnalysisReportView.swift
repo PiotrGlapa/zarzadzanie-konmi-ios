@@ -169,9 +169,10 @@ struct RideAnalysisReportView: View {
         let report = load.report
         let table: TabularReport? = report.map { RideAnalysisCsv.table($0) }
         let pdfTable: TabularReport? = report.map { RideAnalysisTexts.pdfTable($0) }
+        // Nieznane (albo jeszcze niewczytane) `id` — jak w Androidzie opis „wszystkie”, nigdy surowy identyfikator.
         let filterLines = RideAnalysisTexts.description(
-            query, horseName: query.horseId.map { horseNames[$0] ?? $0 }, riderName: query.riderId.map { names.contactName($0) ?? $0 },
-            typeName: query.trainingTypeId.map { names.dictionaryName($0) ?? $0 }
+            query, horseName: query.horseId.flatMap { horseNames[$0] }, riderName: names.contactName(query.riderId),
+            typeName: names.dictionaryName(query.trainingTypeId)
         )
         let fileName = ReportFormat.fileName(ReportTexts.rideAnalysisTitle, today: today, fromMemory: load.fromMemory, fetchedAt: load.fetchedAt)
         ReportScaffold(
