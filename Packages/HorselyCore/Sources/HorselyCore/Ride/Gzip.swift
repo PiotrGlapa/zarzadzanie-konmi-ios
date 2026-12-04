@@ -8,7 +8,7 @@ enum Gzip {
     /// Gzip z `data`. Bajty zależą od kompresora (poziom, wersja zlib); stabilny jest tylko dokument po rozpakowaniu.
     static func compress(_ data: Data) throws -> Data {
         let input = [UInt8](data)
-        let deflated = try process(input, encode: true, limit: Int.max)
+        let deflated = try process(input, encode: true, limit: Int.max).output
         var out: [UInt8] = []
         out.reserveCapacity(deflated.count + 18)
         // ID1 ID2, CM = 8 (deflate), FLG = 0, MTIME = 0 (4 B), XFL = 0, OS = 0 (jak `GZIPOutputStream` w Javie)
@@ -21,7 +21,11 @@ enum Gzip {
 
     /// Rozpakowuje gzip (jeden element, tak jak zapisują Android i iOS). Rzuca `ZkTrackError`, gdy dane nie są poprawnym gzipem,
     /// suma kontrolna albo długość w stopce się nie zgadza, albo wynik przekroczyłby `limit` bajtów („bomba” gzip).
-    static func decompress(_ data: Data, limit: Int) throws -> Data {
+    ///
+    /// - Parameter verifyTrailer: `false` — tryb kontroli trasy pobranej z programu (`ZkTrack.isIntact`, jak tolerowany
+    ///   „Corrupt GZIP trailer” w Androidzie): strumień deflate musi dojść do końca przed 8-bajtową stopką, ale niezgodna suma
+    ///   CRC32 albo długość ISIZE nie jest błędem. Ucięty strumień (bez znacznika końca) jest odrzucany w obu trybach.
+    static func decompress(_ data: Data, limit: Int, verifyTrailer: Bool = true) throws -> Data {
         let input = [UInt8](data)
         guard input.count >= 18, input[0] == 0x1F, input[1] == 0x8B else { throw ZkTrackError.notGzip }
         guard input[2] == 8 else { throw ZkTrackError.notGzip }
@@ -37,7 +41,11 @@ enum Gzip {
         let trailerStart = input.count - 8
         guard position < trailerStart else { throw ZkTrackError.notGzip }
 
-        let output = try process(Array(input[position ..< trailerStart]), encode: false, limit: limit)
+        let (output, ended) = try process(Array(input[position ..< trailerStart]), encode: false, limit: limit)
+        if !verifyTrailer {
+            guard ended else { throw ZkTrackError.notGzip }
+            return Data(output)
+        }
         guard readLittleEndian(input, at: trailerStart) == crc32(output),
               readLittleEndian(input, at: trailerStart + 4) == UInt32(truncatingIfNeeded: output.count)
         else { throw ZkTrackError("Trasa jest uszkodzona (zła suma kontrolna gzip).") }
@@ -88,8 +96,9 @@ enum Gzip {
     }
 
     /// Surowy deflate przez `compression_stream`; całe wejście podajemy naraz, wyjście odbieramy porcjami po 64 KiB.
-    /// Przy rozpakowaniu przerywa, gdy wynik przekroczy `limit`.
-    private static func process(_ input: [UInt8], encode: Bool, limit: Int) throws -> [UInt8] {
+    /// Przy rozpakowaniu przerywa, gdy wynik przekroczy `limit`. `ended` — strumień zgłosił swój koniec (`COMPRESSION_STATUS_END`);
+    /// `false` przy rozpakowaniu znaczy, że wejście skończyło się przed końcem strumienia deflate (ucięty plik).
+    private static func process(_ input: [UInt8], encode: Bool, limit: Int) throws -> (output: [UInt8], ended: Bool) {
         let chunkSize = 64 * 1024
         let scratch = UnsafeMutablePointer<UInt8>.allocate(capacity: 1)
         let destination = UnsafeMutablePointer<UInt8>.allocate(capacity: chunkSize)
@@ -106,6 +115,7 @@ enum Gzip {
 
         let flags = Int32(COMPRESSION_STREAM_FINALIZE.rawValue)
         var output: [UInt8] = []
+        var ended = false
         try input.withUnsafeBufferPointer { source in
             stream.src_ptr = source.baseAddress ?? UnsafePointer(scratch)
             stream.src_size = source.count
@@ -120,6 +130,7 @@ enum Gzip {
                 }
                 switch status {
                 case COMPRESSION_STATUS_END:
+                    ended = true
                     return
                 case COMPRESSION_STATUS_OK:
                     if produced == 0 && stream.src_size == 0 {
@@ -133,6 +144,6 @@ enum Gzip {
                 }
             }
         }
-        return output
+        return (output, ended)
     }
 }

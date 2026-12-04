@@ -409,6 +409,25 @@ import Testing
         #expect(throws: badRange) { try original.trimmed(track: broken, cutStartSeconds: 10, cutEndSeconds: 0, params: params) }
     }
 
+    /// Task 30: `t0` dużo wcześniejsze niż koniec nagrania (dane z programu albo kopii) bez przepełnienia `Int64` — przycięcie
+    /// i przeliczenie odmawiają, zamiast alokować setki milionów okien 5 s; nagranie z 7 dni bez jednej milisekundy przechodzi.
+    @Test func aSpanLongerThanSevenDaysIsRejectedBeforeAnyWindowIsAllocated() throws {
+        let healthy = track(RideFixtures.ride((100, 5.0)))
+        let original = try recording(for: healthy, endedAtMillis: at(100))
+        let tenYears = Track(startedAtMillis: at(100) - 10 * 365 * 24 * 3_600_000, points: healthy.points, pauses: [])
+        let badRange = TrackTrimError("Przycięcie zostawia mniej niż sekundę nagrania — wybierz mniejszy zakres.")
+
+        #expect(throws: badRange) { try original.recalculated(track: tenYears, params: params) }
+        #expect(throws: badRange) { try original.trimmed(track: tenYears, cutStartSeconds: 0, cutEndSeconds: 1, params: params) }
+        #expect(throws: badRange) { try trim(tenYears, at(100), 0, 0) }
+
+        let week = Track(startedAtMillis: at(100) - TrackTrimError.maxSpanMillis, points: healthy.points, pauses: [])
+        #expect(throws: Never.self) { try TrackTrimError.checkSpan(from: week.startedAtMillis, to: at(100)) }
+        #expect(throws: badRange) { try TrackTrimError.checkSpan(from: week.startedAtMillis - 1, to: at(100)) }
+        // Poprawna jazda liczy się jak dotąd.
+        #expect(throws: Never.self) { try original.recalculated(track: healthy, params: params) }
+    }
+
     /// Bezpośrednie wywołanie kalkulatora (np. podgląd) daje to samo co Android: czas 0 i brak odcinków, a dystans z punktów.
     @Test(arguments: [Int64.min, Int64.min + 1])
     func computeWithExtremeStartTimeGivesZeroTimeLikeAndroid(t0: Int64) {

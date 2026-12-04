@@ -271,6 +271,18 @@ public struct RecordAccess {
         return StoredTrack(recordingId: row["recordingId"], version: row["version"], format: row["format"], data: row["data"])
     }
 
+    /// Wersje wszystkich tras w telefonie (klucz — `id` nagrania) bez bajtów punktów: uzupełnianie tras z pełnego eksportu i wybór tras
+    /// do dopobrania (`trackVersions` Androida).
+    public func trackVersions() throws -> [String: Int] {
+        var result: [String: Int] = [:]
+        for row in try Row.fetchAll(db, sql: "SELECT recordingId, version FROM local_track") {
+            let id: String = row["recordingId"]
+            let version: Int = row["version"]
+            result[id] = version
+        }
+        return result
+    }
+
     public func changeCounter() throws -> Int64 {
         try meta(RecordStore.changeCounterKey).flatMap(Int64.init) ?? 0
     }

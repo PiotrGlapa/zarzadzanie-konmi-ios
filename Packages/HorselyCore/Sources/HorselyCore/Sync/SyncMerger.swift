@@ -66,6 +66,9 @@ public struct MergeResult: Equatable, Sendable {
 /// | `Projected` | usunięte przed uzgadnianiem |
 /// | nagranie jazdy, profil konia, ustawienia jazd nieobecne w pełnych danych programu **bez jazd** (2.x) | bez zmian (A6; ocenia wołający) |
 /// | to samo `Local`, także w programie z jazdami | bez zmian (jedyna kopia) |
+/// | nagranie `Synced` o tej samej wersji, trasy brak albo starsza | trasa z pliku 1.6 uzupełniona, rekord bez zmian |
+/// | wpis `deleted[]` listy nagrań: kosz programu | `Synced` ukryte (`deletedAt`) razem z trasą; niewysłane — jak nieobecne |
+/// | wpis `deleted[]` listy nagrań: trwałe usunięcie | jak rekord nieobecny (rekord i trasa znikają) |
 ///
 /// Funkcje są czyste: magazyn (`HorselyKit`) czyta świeże metadane w transakcji zapisu i wykonuje decyzje.
 public enum SyncMerger {
@@ -102,6 +105,52 @@ public enum SyncMerger {
         if local.syncState.isUnsent && local.baseVersion != nil { return .editDeleteConflict }
         return .keep
     }
+
+    /// Czy trasę nagrania z pliku 1.6 zapisać razem z decyzją o rekordzie (`SyncMerger.mergeBatch` Androida): przy wstawieniu
+    /// i zastąpieniu zawsze, przy rekordzie bez zmian — tylko gdy trasy w telefonie brak albo jest starsza niż nagranie (nagranie
+    /// z listy `GET /training-recordings` leży bez trasy, a pełny eksport ją niesie). Niewysłana zmiana w telefonie — nigdy.
+    /// - Parameter localTrackVersion: wersja trasy w telefonie; `nil` — trasy brak.
+    public static func storesTrack(_ decision: Incoming, localTrackVersion: Int?, recordVersion: Int) -> Bool {
+        switch decision {
+        case .insert, .replace: return true
+        case .unchanged: return localTrackVersion.map { $0 < recordVersion } ?? true
+        case .keepPending: return false
+        }
+    }
+
+    /// Co zrobić z wpisem `deleted[]` listy nagrań (`SyncMerger.applyRecordingDeletions` Androida).
+    public enum RecordingRemoval: Equatable, Sendable {
+        /// Do kosza: wiersz zostaje ukryty (`deletedAt`, partia = `id` nagrania) razem z trasą — przywrócenie w programie nie wymaga
+        /// ponownego pobrania punktów.
+        case trash
+        /// Jak rekord nieobecny w danych programu (`absent`).
+        case absent(Absent)
+        /// Nic do zrobienia (już ukryte).
+        case none
+    }
+
+    /// Wpis `deleted[]` wobec wiersza lokalnego: trwałe usunięcie — tabela `absent`; kosz programu — `Synced` do kosza, już ukryte bez
+    /// zmian, niewysłane — tabela `absent` (niewysłana zmiana z operacją i wersją bazową daje konflikt „zmiana–usunięcie”).
+    public static func recordingDeletion(purged: Bool, local: RecordMeta, hasOperation: Bool?) -> RecordingRemoval {
+        if purged { return .absent(absent(local: local, hasOperation: hasOperation, type: .trainingRecording)) }
+        if local.deleted { return .none }
+        if local.syncState == .synced { return .trash }
+        return .absent(absent(local: local, hasOperation: hasOperation, type: .trainingRecording))
+    }
+}
+
+/// Wpis `deleted[]` z listy nagrań jazd (`GET /training-recordings?updatedSince=…`, [K] 5): `purged` — nagranie usunięte na stałe
+/// (znika razem z trasą), inaczej trafiło do kosza programu w chwili `at` (UTC).
+public struct RecordingRemovalEntry: Hashable, Sendable {
+    public let id: String
+    public let purged: Bool
+    public let at: LocalDateTime
+
+    public init(id: String, purged: Bool, at: LocalDateTime) {
+        self.id = id
+        self.purged = purged
+        self.at = at
+    }
 }
 
 /// Klucze `local_meta` stanu współpracy z programem 2.0.0 — kasowane razem przy rozłączeniu, ponownym parowaniu i przejściu
@@ -123,8 +172,12 @@ public enum SyncMetaKey {
     public static let forceFull = "sync.forceFull"
     /// Program bez wersji rekordów — tryb zgodności 1.x (FR-SYN2-09).
     public static let unversioned = "sync.unversioned"
+    /// `nextUpdatedSince` z ostatniego udanego pobrania listy nagrań jazd (`GET /training-recordings`, 3.0) — osobny punkt, bo eksport
+    /// przyrostowy nie niesie nagrań ([K] 9). Pełne pobranie 1.6 ustawia go na swój punkt; brak punktu przy programie
+    /// z `trainingRecordings` wymusza pełne pobranie (`SyncStateMeta.TRAINING_RECORDINGS_SINCE` Androida).
+    public static let trainingRecordingsSince = "sync.trainingRecordingsSince"
 
-    public static let all = [capabilities, programVersion, dataStamp, nextUpdatedSince, lastFullAt, lastSyncAt, forceFull, unversioned]
+    public static let all = [capabilities, programVersion, dataStamp, nextUpdatedSince, lastFullAt, lastSyncAt, forceFull, unversioned, trainingRecordingsSince]
 }
 
 /// Co zrobi odświeżenie (contracts/android/program-2.0-integration.md §3).
@@ -143,12 +196,17 @@ public struct SyncMetaState: Equatable, Sendable {
     public var nextUpdatedSince: String?
     public var lastFullAt: Date?
     public var forceFull: Bool
+    /// Punkt listy nagrań jazd (`SyncMetaKey.trainingRecordingsSince`).
+    public var trainingRecordingsSince: String?
 
-    public init(dataStamp: String? = nil, nextUpdatedSince: String? = nil, lastFullAt: Date? = nil, forceFull: Bool = false) {
+    public init(
+        dataStamp: String? = nil, nextUpdatedSince: String? = nil, lastFullAt: Date? = nil, forceFull: Bool = false, trainingRecordingsSince: String? = nil
+    ) {
         self.dataStamp = dataStamp
         self.nextUpdatedSince = nextUpdatedSince
         self.lastFullAt = lastFullAt
         self.forceFull = forceFull
+        self.trainingRecordingsSince = trainingRecordingsSince
     }
 }
 
@@ -158,12 +216,18 @@ public enum RefreshPlan {
     public static let fullInterval: TimeInterval = 24 * 60 * 60
     /// Punkt pełnego eksportu bez `nextUpdatedSince`: chwila odczytu programu cofnięta o minutę (zegar programu).
     public static let nextPointMargin: TimeInterval = 60
+    /// Punkt listy nagrań, gdy program go nie podał: chwila odczytu cofnięta o 5 minut (nagrania wczytane drugi raz są pomijane
+    /// jako bez zmian).
+    public static let recordingsFallbackMargin: TimeInterval = 5 * 60
 
     public static func plan(capabilities: ProgramCapabilities, stamp: String?, state: SyncMetaState, background: Bool, queueEmpty: Bool, now: Date) -> RefreshKind {
         let dailyDue = background && (state.lastFullAt.map { now.timeIntervalSince($0) >= fullInterval } ?? true)
         let knownStamp = capabilities.dataStamp ? stamp : nil
         if let knownStamp, knownStamp == state.dataStamp, !state.forceFull, !dailyDue, queueEmpty { return .upToDate }
-        if capabilities.updatedSince, let since = state.nextUpdatedSince, !state.forceFull, !dailyDue { return .incremental(since: since) }
+        // Program z jazdami: nagrania przyrostowo idą osobną listą od własnego punktu — bez niego (np. dopiero co zaktualizowany program)
+        // lista nie wie, od kiedy czytać, więc pobranie jest pełne.
+        let recordingsPoint = !capabilities.trainingRecordings || state.trainingRecordingsSince != nil
+        if capabilities.updatedSince, let since = state.nextUpdatedSince, recordingsPoint, !state.forceFull, !dailyDue { return .incremental(since: since) }
         return .full
     }
 

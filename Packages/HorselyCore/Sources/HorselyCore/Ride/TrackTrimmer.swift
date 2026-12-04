@@ -41,10 +41,17 @@ public struct TrackTrimError: Error, Sendable, Equatable {
     static let negativeCut = TrackTrimError("Przycięcie nie może być ujemne.")
     static let cutTooLong = TrackTrimError("Przycięcie zostawia mniej niż sekundę nagrania — wybierz mniejszy zakres.")
 
-    /// Zakres `[początek trasy, koniec nagrania]` niemieszczący się w `Int64` ms (uszkodzone `t0` z serwera albo kopii). Android
-    /// zawija takie odejmowanie, a Swift przerwałby program; błąd ma komunikat, który Android daje wtedy w `trim`.
+    /// Najdłuższy zakres `[początek trasy, koniec nagrania]`, z którego wolno liczyć statystyki: 7 dni. Nagrywanie kończy się samo po
+    /// 8 h, więc poprawne nagrania (także z długimi pauzami) mieszczą się z dużym zapasem; dalsze `t0` (uszkodzone dane z programu
+    /// albo kopii) dawałoby setki milionów okien 5 s i alokację, która zabiłaby aplikację. Android tego limitu nie ma (SPEC 9.15).
+    public static let maxSpanMillis: Int64 = 7 * 24 * 60 * 60 * 1000
+
+    /// Zakres `[początek trasy, koniec nagrania]` niemieszczący się w `Int64` ms (uszkodzone `t0` z serwera albo kopii) albo dłuższy
+    /// niż `maxSpanMillis`. Android zawija takie odejmowanie, a Swift przerwałby program; błąd ma komunikat, który Android daje wtedy
+    /// w `trim`.
     static func checkSpan(from start: Int64, to end: Int64) throws {
-        guard !end.subtractingReportingOverflow(start).overflow else { throw cutTooLong }
+        let (span, overflow) = end.subtractingReportingOverflow(start)
+        guard !overflow, span <= maxSpanMillis else { throw cutTooLong }
     }
 
     static func tooFewPoints(_ count: Int) -> TrackTrimError {

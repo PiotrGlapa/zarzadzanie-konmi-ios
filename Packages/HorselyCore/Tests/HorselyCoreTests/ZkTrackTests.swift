@@ -322,3 +322,29 @@ private func zkNear(_ expected: Double?, _ actual: Double?, _ delta: Double, _ f
     let infinite = TrackPoint(tMillis: 1000, lat: 0.0, lon: 0.0, altM: .infinity, speedMs: nil, hAccM: nil, cadence: nil, intensity: nil)
     #expect(throws: ZkTrackError.self) { try ZkTrack.encode(Track(startedAtMillis: 0, points: [infinite], pauses: [])) }
 }
+
+// MARK: - Kontrola trasy pobranej z programu (Task 30, `ZkTrack.isIntact` Androida)
+
+/// Android: `the track check accepts a complete gzip and rejects truncated or foreign bytes`.
+@Test func theTrackCheckAcceptsACompleteGzipAndRejectsTruncatedOrForeignBytes() throws {
+    let whole = try ZkTrack.encode(zkSyntheticRide(points: 600))
+    #expect(ZkTrack.isIntact(whole))
+    #expect(ZkTrack.isIntact(try zkGoldenBytes()), "gzip z Androida")
+    #expect(!ZkTrack.isIntact(whole.prefix(whole.count - 6)), "ucięta stopka i koniec strumienia")
+    #expect(!ZkTrack.isIntact(whole.prefix(whole.count / 2)), "ucięty w połowie")
+    #expect(!ZkTrack.isIntact(Data("to nie jest gzip, tylko tekst o długości ponad 18 bajtów".utf8)))
+    #expect(!ZkTrack.isIntact(Data()))
+}
+
+/// Niezgodna suma CRC32 albo długość w stopce (przykład z kontraktu serwera [K] 4.2) jest tolerowana przy kontroli — jak „Corrupt GZIP
+/// trailer” w Androidzie — ale pełny odczyt trasy (`decode`) dalej jej nie przyjmuje.
+@Test func aWrongTrailerIsToleratedByTheCheckButNotByDecode() throws {
+    var bytes = [UInt8](try ZkTrack.encode(zkSyntheticRide(points: 50)))
+    bytes[bytes.count - 8] ^= 0xFF // CRC32
+    bytes[bytes.count - 1] ^= 0x01 // ISIZE
+    let damaged = Data(bytes)
+    #expect(ZkTrack.isIntact(damaged))
+    #expect(throws: ZkTrackError.self) { try ZkTrack.decode(damaged) }
+    let contractExample = try #require(Data(base64Encoded: "H4sIAAAAAAAAA6tWKkktLlGyUlAqS8wpTVWqBQBIvF1MFgAAAA=="))
+    #expect(ZkTrack.isIntact(contractExample), "przykład z kontraktu [K] 4.2")
+}

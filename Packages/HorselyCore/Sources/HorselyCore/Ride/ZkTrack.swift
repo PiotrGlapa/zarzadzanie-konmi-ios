@@ -92,6 +92,15 @@ public enum ZkTrack {
         return try read(root)
     }
 
+    /// Tania kontrola trasy pobranej z programu (`ZkTrack.isIntact` Androida): czy `data` to kompletny strumień gzip (nagłówek, cały
+    /// strumień deflate do końca, w limicie rozmiaru po rozpakowaniu) — bez budowania punktów. Ucięta albo przekłamana trasa nie
+    /// przechodzi. Sama suma kontrolna w stopce nie jest rozstrzygająca (przykład z kontraktu serwera [K] 4.2 ma ją niezgodną, a
+    /// rozpakowuje się poprawnie), więc jej niezgodność jest tolerowana — jak „Corrupt GZIP trailer” w Androidzie. Dokument w środku
+    /// sprawdza dopiero `decode` przy odczycie.
+    public static func isIntact(_ data: Data) -> Bool {
+        (try? Gzip.decompress(data, limit: maxDocumentBytes, verifyTrailer: false)) != nil
+    }
+
     // MARK: - Zapis
 
     private static func document(_ track: Track) throws -> String {

@@ -186,23 +186,45 @@ public final class SyncService: Sendable {
             if !tail.removed.isEmpty { await onRemoved(tail.removed) }
             let unversioned = document.records.contains { $0.record.version <= 0 }
             let kind: SyncKind = incremental ? .incremental : .full
-            let moment = now()
-            let point = known.updatedSince ? RefreshPlan.nextPoint(header: document.header) : nil
-            try await store.writeQuietly { access in
-                try access.setMeta(SyncMetaKey.dataStamp, stamp)
-                try access.setMeta(SyncMetaKey.nextUpdatedSince, point)
-                try access.setMeta(SyncMetaKey.lastSyncAt, RefreshPlan.formatInstant(moment))
-                try access.setMeta(SyncMetaKey.unversioned, unversioned ? "true" : nil)
-                if kind == .full {
-                    try access.setMeta(SyncMetaKey.lastFullAt, RefreshPlan.formatInstant(moment))
-                    try access.setMeta(SyncMetaKey.forceFull, nil)
-                }
-            }
+            // Pobranie przyrostowe z jazdami: lista nagrań idzie PRZED zapisem stempla i punktu — proces zabity w trakcie stron nie
+            // zostawia stempla, który uznałby dane za aktualne (`ProgramSync.download` Androida).
+            var pulled: RecordingsPull.Outcome?
             if kind == .incremental, known.trainingRecordings {
-                // Zmiana samego profilu konia ani ustawień jazd nie wchodzi do zmian od punktu (decyzje A4, D7) — czytane osobno.
-                let refresh = RideSettingsRefresh(client: client, store: store, now: now, log: log)
-                if await !refresh.run() {
-                    try await store.writeQuietly { try $0.setMeta(SyncMetaKey.forceFull, "true") }
+                let pull = await RecordingsPull(client: client, store: store, now: now, log: log, onRemoved: onRemoved).run()
+                pulled = pull.outcome
+                merge = merge + pull.merge
+            }
+            let moment = now()
+            if pulled == .failed {
+                // Błąd listy: punkt eksportu się nie przesuwa (następne odświeżenie czyta te same zmiany ponownie — idempotentnie),
+                // a stempel jest zapominany.
+                try await store.writeQuietly { try $0.setMeta(SyncMetaKey.dataStamp, nil) }
+            } else {
+                let point = known.updatedSince ? RefreshPlan.nextPoint(header: document.header) : nil
+                // Pełny eksport 1.6 niesie komplet nagrań z trasami: od jego punktu lista nagrań czyta już tylko zmiany. Program bez
+                // jazd — bez punktu.
+                let ridesRead = known.trainingRecordings && document.header.carriesRides
+                let recordingsPoint = ridesRead
+                    ? RefreshPlan.nextPoint(header: document.header) ?? RefreshPlan.formatInstant(moment.addingTimeInterval(-RefreshPlan.recordingsFallbackMargin))
+                    : nil
+                try await store.writeQuietly { access in
+                    try access.setMeta(SyncMetaKey.dataStamp, stamp)
+                    try access.setMeta(SyncMetaKey.nextUpdatedSince, point)
+                    try access.setMeta(SyncMetaKey.lastSyncAt, RefreshPlan.formatInstant(moment))
+                    try access.setMeta(SyncMetaKey.unversioned, unversioned ? "true" : nil)
+                    if kind == .full {
+                        try access.setMeta(SyncMetaKey.lastFullAt, RefreshPlan.formatInstant(moment))
+                        try access.setMeta(SyncMetaKey.forceFull, nil)
+                        try access.setMeta(SyncMetaKey.trainingRecordingsSince, recordingsPoint)
+                    }
+                    if pulled == .needsFull { try access.setMeta(SyncMetaKey.forceFull, "true") }
+                }
+                if pulled == .done {
+                    // Zmiana samego profilu konia ani ustawień jazd nie wchodzi do zmian od punktu (decyzje A4, D7) — czytane osobno.
+                    let refresh = RideSettingsRefresh(client: client, store: store, now: now, log: log)
+                    if await !refresh.run() {
+                        try await store.writeQuietly { try $0.setMeta(SyncMetaKey.forceFull, "true") }
+                    }
                 }
             }
             log("odświeżanie: \(kind.rawValue), rekordów \(document.records.count), usunięto \(merge.removed.count)")
@@ -255,10 +277,14 @@ struct ExportApplier: Sendable {
             }
             var result = MergeResult()
             var writes: [StoredRecord] = []
+            var tracks: [StoredTrack] = []
+            // Wersje tras w telefonie czytane tylko wtedy, gdy paczka niesie trasy (eksport 1.6) — bez bajtów punktów.
+            let localTracks = batch.contains { $0.track != nil } ? try access.trackVersions() : [:]
             for exported in batch {
                 let record = exported.record
                 let local = fresh[record.recordType]?[record.id]
-                switch SyncMerger.incoming(version: record.version, local: local, hasOperation: live.contains(RecordRef(type: record.recordType, id: record.id))) {
+                let decision = SyncMerger.incoming(version: record.version, local: local, hasOperation: live.contains(RecordRef(type: record.recordType, id: record.id)))
+                switch decision {
                 case .insert:
                     writes.append(try StoredRecord.of(record, syncState: .synced, dateKey: exported.dateKey))
                     result.inserted += 1
@@ -270,8 +296,43 @@ struct ExportApplier: Sendable {
                 case .keepPending:
                     result.keptPending += 1
                 }
+                // Trasa nagrania z pliku 1.6 idzie razem z rekordem; przy rekordzie bez zmian uzupełnia brakującą albo starszą trasę
+                // (nagranie z listy leży bez trasy), aktualnej nie rusza.
+                if let track = exported.track, SyncMerger.storesTrack(decision, localTrackVersion: localTracks[record.id], recordVersion: record.version) {
+                    tracks.append(track)
+                }
             }
             if !writes.isEmpty { try access.upsert(writes) }
+            for track in tracks { try access.putTrack(track) }
+            return result
+        }
+    }
+
+    /// Wpisy `deleted[]` listy nagrań (`SyncMerger.applyRecordingDeletions` Androida): trwale usunięte jak rekord nieobecny (rekord
+    /// i trasa znikają), kosz programu — wysłane nagranie zostaje ukryte (`deletedAt`) razem z trasą, niewysłane jak nieobecne.
+    /// Nagrania obecne w `items` tej samej listy są pomijane. Wszystko w jednej transakcji.
+    func applyRecordingDeletions(_ entries: [RecordingRemovalEntry]) async throws -> MergeResult {
+        guard !entries.isEmpty else { return MergeResult() }
+        let present = await seen.all()
+        return try await store.write { access in
+            let live = try access.liveRecords()
+            var result = MergeResult()
+            var handled = Set<String>()
+            for entry in entries where handled.insert(entry.id).inserted {
+                let ref = RecordRef(type: .trainingRecording, id: entry.id)
+                guard !present.contains(ref), var row = try access.get(.trainingRecording, id: entry.id) else { continue }
+                let meta = RecordMeta(version: row.version, syncState: row.syncState, baseVersion: row.baseVersion, deleted: row.isDeleted)
+                switch SyncMerger.recordingDeletion(purged: entry.purged, local: meta, hasOperation: live.contains(ref)) {
+                case .trash:
+                    row.deletedAt = entry.at
+                    row.deletionBatchId = entry.id
+                    try access.upsert([row])
+                case let .absent(decision):
+                    try Self.apply(decision, ref, access: access, result: &result)
+                case .none:
+                    break
+                }
+            }
             return result
         }
     }
@@ -313,7 +374,11 @@ struct ExportApplier: Sendable {
     }
 
     private static func absent(_ ref: RecordRef, meta: RecordMeta, live: Set<RecordRef>, access: RecordAccess, result: inout MergeResult) throws {
-        switch SyncMerger.absent(local: meta, hasOperation: live.contains(ref), type: ref.type) {
+        try apply(SyncMerger.absent(local: meta, hasOperation: live.contains(ref), type: ref.type), ref, access: access, result: &result)
+    }
+
+    private static func apply(_ decision: SyncMerger.Absent, _ ref: RecordRef, access: RecordAccess, result: inout MergeResult) throws {
+        switch decision {
         case .remove:
             try access.deleteHard(ref.type, id: ref.id)
             result.removed.append(ref)
@@ -322,6 +387,123 @@ struct ExportApplier: Sendable {
         case .keep:
             break
         }
+    }
+}
+
+/// Pobranie przyrostowe nagrań jazd (`RecordingsPull.kt` Androida): eksport przyrostowy nie niesie nowych kolekcji, więc nagrania
+/// zmienione od ostatniego pobrania idą osobnym `GET training-recordings?updatedSince=<punkt>&page=N&pageSize=200` — strona po
+/// stronie do końca. Nagranie wchodzi przez te same zasady co z eksportu (`ExportApplier`), **bez trasy** — dopobiera ją
+/// `TrackFetcher`. Wpisy `deleted[]` (w całości na każdej stronie; brane z pierwszej) idą przez `applyRecordingDeletions`.
+///
+/// Punkt następnego pobrania to `nextUpdatedSince` z **pierwszej** strony: zmiana, która pojawiła się w czasie stronicowania, będzie
+/// przeczytana drugi raz, a nie zgubiona. Punkt zapisuje się dopiero po udanym przeczytaniu wszystkiego.
+struct RecordingsPull: Sendable {
+    enum Outcome: Equatable, Sendable {
+        /// Wszystkie strony przeczytane, zmiany i usunięcia zastosowane, punkt zapisany.
+        case done
+        /// Sieć albo odpowiedź zawiodły — zapisane strony zostają, punkt się nie przesuwa.
+        case failed
+        /// Brak punktu albo nagranie treningu, którego telefon nie zna — następne pobranie musi być pełne.
+        case needsFull
+    }
+
+    /// Największa strona listy nagrań (`pageSize` ≤ 200).
+    static let pageSize = 200
+    /// Bezpiecznik pętli stron (200 × 100 nagrań).
+    static let maxPages = 100
+    /// Gdy program nie poda punktu: chwila odczytu cofnięta o 5 minut (nagrania przeczytane drugi raz są bez zmian).
+    static let fallbackMargin: TimeInterval = 300
+
+    let client: ApiClient
+    let store: RecordStore
+    let now: @Sendable () -> Date
+    let log: @Sendable (String) -> Void
+    let onRemoved: @Sendable ([RecordRef]) async -> Void
+
+    func run() async -> (outcome: Outcome, merge: MergeResult) {
+        guard let since = (try? await store.meta(SyncMetaKey.trainingRecordingsSince)) ?? nil else { return (.needsFull, MergeResult()) }
+        let applier = ExportApplier(store: store)
+        var merge = MergeResult()
+        var page = 1
+        var read = 0
+        var firstNext: String?
+        var deleted: [RecordingRemovalEntry] = []
+        var unknownTrainings = 0
+        do {
+            while true {
+                let path = "training-recordings?updatedSince=\(MatchSpec.encode(since))&page=\(page)&pageSize=\(Self.pageSize)"
+                let response: ApiResponse
+                switch await client.get(path) {
+                case let .success(value): response = value
+                case let .failure(failure):
+                    // Do dziennika tylko rodzaj błędu — bez adresu i treści (nazwy, współrzędne).
+                    log("odświeżanie: nie pobrano nagrań jazd (\(Self.kind(failure))) — kolejne pobranie od tego samego punktu")
+                    return (.failed, merge)
+                }
+                guard let json = response.scaledJSON, let items = json["items"]?.arrayValue else { return unreadable(merge) }
+                if page == 1 {
+                    firstNext = json["nextUpdatedSince"]?.stringValue
+                    for entry in json["deleted"]?.arrayValue ?? [] {
+                        guard let id = entry["recordingId"]?.stringValue, let text = entry["deletedAt"]?.stringValue,
+                              let at = InstantText.parse(text) else { return unreadable(merge) }
+                        deleted.append(RecordingRemovalEntry(id: id, purged: entry["purged"] == .bool(true), at: InstantText.localDateTime(at)))
+                    }
+                }
+                let ids = items.compactMap { $0["trainingId"]?.stringValue }
+                let trainings = try await store.read { access in
+                    var found: [String: LocalTraining] = [:]
+                    for id in Set(ids) {
+                        // Koń i data nagrania pochodzą z treningu; trening dochodzi eksportem przyrostowym tuż przed tym pobraniem.
+                        if let row = try access.get(.training, id: id), !row.isDeleted, let training = try row.record(as: LocalTraining.self) {
+                            found[id] = training
+                        }
+                    }
+                    return found
+                }
+                var batch: [ExportedRecord] = []
+                for item in items {
+                    guard case var .object(fields) = item, let trainingId = fields["trainingId"]?.stringValue else { return unreadable(merge) }
+                    guard let training = trainings[trainingId] else {
+                        unknownTrainings += 1
+                        continue
+                    }
+                    // Lista nie niesie punktów; gdyby niosła — trasa i tak idzie przez `TrackFetcher` (kontrola całości gzip).
+                    fields.removeValue(forKey: "trackData")
+                    guard let local = ApiRecordMapping.decodeRecording(.object(fields), horseId: training.horseId, trainingDate: training.trainingDate) else {
+                        return unreadable(merge)
+                    }
+                    batch.append(ExportedRecord(record: local, dateKey: local.dateKey))
+                }
+                merge = merge + (try await applier.merge(batch))
+                read += items.count
+                let total = json["totalCount"]?.intValue ?? read
+                if items.count < Self.pageSize || read >= total || page >= Self.maxPages { break }
+                page += 1
+            }
+            let tail = try await applier.applyRecordingDeletions(deleted)
+            merge = merge + tail
+            if !tail.removed.isEmpty { await onRemoved(tail.removed) }
+            if unknownTrainings > 0 {
+                log("odświeżanie: \(unknownTrainings) nagrań jazd dotyczy treningów, których telefon nie ma — następne pobranie będzie pełne")
+                return (.needsFull, merge)
+            }
+            let point = firstNext ?? RefreshPlan.formatInstant(now().addingTimeInterval(-Self.fallbackMargin))
+            try await store.writeQuietly { try $0.setMeta(SyncMetaKey.trainingRecordingsSince, point) }
+            return (.done, merge)
+        } catch {
+            log("odświeżanie: nie zapisano nagrań jazd — kolejne pobranie od tego samego punktu")
+            return (.failed, merge)
+        }
+    }
+
+    private func unreadable(_ merge: MergeResult) -> (outcome: Outcome, merge: MergeResult) {
+        log("odświeżanie: nieczytelna lista nagrań jazd — kolejne pobranie od tego samego punktu")
+        return (.failed, merge)
+    }
+
+    /// Nazwa rodzaju błędu bez skojarzonych wartości (te mogą nieść adres albo treść odpowiedzi).
+    private static func kind(_ failure: ApiFailure) -> String {
+        String(describing: failure).prefix { $0 != "(" }.description
     }
 }
 

@@ -429,6 +429,9 @@ enum RideExport {
                 }
             }
             guard let local = ApiRecordMapping.decodeRecording(.object(fields), horseId: training.horseId, trainingDate: training.trainingDate) else { continue }
+            // Pobranie z programu: ucięty albo przekłamany gzip `zk-track/1` nie wchodzi do magazynu tras (rekord tak) — brakującą trasę
+            // dopobierze `TrackFetcher` (`ExportCursor.kt`: `ZkTrack.isIntact`). Format nieznany tej wersji zostaje bez kontroli.
+            if lenientTracks, let data = bytes, local.recording.trackFormat == ZkTrack.format, !ZkTrack.isIntact(data) { bytes = nil }
             let track = bytes.map { StoredTrack(recordingId: local.id, version: local.version, format: local.recording.trackFormat, data: $0) }
             records.append(ExportedRecord(record: local, dateKey: local.dateKey, track: track))
         }
