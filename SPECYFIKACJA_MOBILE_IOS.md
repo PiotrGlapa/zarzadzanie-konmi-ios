@@ -2059,6 +2059,28 @@ rozstrzyganie „z programu czy z telefonu” jak w Androidzie 3.0.2; różnice:
   niedostępna” ani rysunku tras zastępującego mapę (Android bez klucza map albo Usług Google Play).
 - **Filtry** w arkuszu to systemowe listy wyboru (koń, jeździec, rodzaj treningu, okres), jak w pozostałych raportach iOS.
 
+### 9.15 Pobieranie nagrań, tras, profili i ustawień jazd
+
+Pełny eksport 1.6 z trasami, lista nagrań `GET training-recordings?updatedSince=…` przed zapisem stempla (punkt z pierwszej strony,
+w razie braku chwila odczytu − 5 min, `deleted[]`: kosz albo trwałe usunięcie), odświeżanie ustawień jazd tylko po udanej liście,
+serwer 2.x bez kolekcji jazd (pełne pobranie nie usuwa nagrań, tras, profili ani ustawień) oraz dopobieranie tras nagrań `Synced`
+bez trasy albo ze starszą trasą (najnowsze jazdy pierwsze, najwyżej 300 na przebieg, przerwanie po awarii sieci, 404/409 i trasa
+ucięta pomijane, „tylko przez Wi‑Fi” jak pobieranie plików) jak w Androidzie 3.0.2; różnice:
+
+- **Stara trasa nie jest używana.** Gdy trasa w telefonie jest starsza niż zsynchronizowane nagranie (nagranie zmienione
+  w programie), mapa, przycięcie, przeliczenie, GPX, pogoda i „Mapa tras” pobierają trasę bieżącej wersji; gdy pobranie się nie uda,
+  trasa jest „niedostępna” — nic nie jest liczone ani wysyłane ze starych punktów. Android pokazuje i przelicza wtedy starą trasę.
+- **Limit rozpiętości nagrania**: przycięcie i przeliczenie odrzucają nagranie dłuższe niż 7 dni (od początku trasy do końca
+  jazdy), zanim powstanie tablica okien 5 s — przycięcie jako „za mało trasy”, przeliczenie komunikatem o błędzie liczenia. Chroni przed ogromną alokacją przy uszkodzonym czasie; Android limitu
+  nie ma.
+- **Praca w tle**: zadanie `BGProcessingTask` `pl.glapa.horsely.tracks` (wymaga sieci) zamiast `WorkManager`; na pierwszym planie
+  dopobieranie rusza od razu po odświeżeniu i przy starcie. Zamiast 8 ponowień z wydłużanym odstępem — kolejne zgłoszenie za 15 min,
+  dopóki zostają trasy do pobrania (iOS i tak uruchamia zadania „w miarę możliwości”).
+- **Zapis pobranej trasy** na ekranie (mapa, raport) jest warunkowy jak w pracy w tle: nie nadpisuje trasy równie nowej albo
+  nowszej zapisanej w międzyczasie (Android zapisuje bez warunku).
+- **Kontrola gzip** (`ZkTrack.isIntact`) sprawdza kompletny strumień deflate bez sumy CRC i długości — tak jak Android, który
+  toleruje „Corrupt GZIP trailer”; dekodowanie trasy do mapy i statystyk nadal sprawdza sumę.
+
 ---
 
 ## 9. Wymagania platformy iOS
