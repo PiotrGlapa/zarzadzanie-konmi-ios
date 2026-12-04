@@ -443,9 +443,9 @@
 - Modify: `HorselyKit/Repositories/ReportRepository.swift` (`rideAnalysis(_:)` — serwer przy `trainingRecordings` i połączeniu, inaczej lokalnie), `HorselyKit/Network/ApiClient.swift` (`reports/ride-analysis`, `format=csv`), lista raportów (pozycja po „Zawody jeźdźca”), `App/Features/Reports/Export/*` (CSV, PDF), `TrainingSummaryReportView.swift` i `RiderReportViews.swift` (wzmianka „Z nagraniem: N z M treningów · X km”)
 - Test: `HorselyKit/Tests/HorselyKitTests/ReportRepositoryRideTests.swift`, `Tests/AppSnapshotTests/RideAnalysisSnapshotTests.swift`
 
-- [ ] **Step 1: Testy** — lista [PLAN-A] Task 28 Step 1; mapa tras jako `Map` z wieloma `MapPolyline` (przezroczystość 0,5).
-- [ ] **Step 2:** Implementacja; push → PASS.
-- [ ] **Step 3: Commit** — `feat(reports): ekran Analiza jazd z mapa tras, CSV i PDF`
+- [x] **Step 1: Testy** — lista [PLAN-A] Task 28 Step 1; mapa tras jako `Map` z wieloma `MapPolyline` (przezroczystość 0,5).
+- [x] **Step 2:** Implementacja; push → PASS.
+- [x] **Step 3: Commit** — `feat(reports): ekran Analiza jazd z mapa tras, CSV i PDF`
 
 ---
 
