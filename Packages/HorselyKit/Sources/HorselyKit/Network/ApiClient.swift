@@ -237,7 +237,14 @@ public final class ApiClient: Sendable {
         // Wstrzymanie czasowe wygasło — adres znów jest aktywny.
         if address.hold.reason != nil { await book.setHold(address.id, .active) }
 
-        guard let url = URL(string: address.url + "/" + request.path) else { return .failure(.noUsableAddress) }
+        let featureSet: ProgramCapabilities
+        if let features { featureSet = features } else { featureSet = await capabilities() }
+        let apiV3 = featureSet.apiV3
+        // system/info (także z zapytaniem) zawsze idzie do v1 — nie zamieniaj ścieżki.
+        let isSystemInfo = request.path.hasPrefix("system/info")
+        guard let base = URL(string: address.url),
+              let url = Self.versionedPath(base, apiV3: apiV3 && !isSystemInfo, relative: request.path)
+        else { return .failure(.noUsableAddress) }
         let conditions = network()
 
         // Limit połączenia 3 s: niedostępny adres nie zatrzymuje żądania na 30 s.
@@ -268,8 +275,6 @@ public final class ApiClient: Sendable {
         urlRequest.httpMethod = request.method.rawValue
         urlRequest.setValue(key, forHTTPHeaderField: Self.apiKeyHeader)
         urlRequest.setValue("application/json", forHTTPHeaderField: "Accept")
-        let featureSet: ProgramCapabilities
-        if let features { featureSet = features } else { featureSet = await capabilities() }
         if let value = ClientFeatures.value(for: featureSet) { urlRequest.setValue(value, forHTTPHeaderField: ClientFeatures.header) }
         if let version = request.ifMatch { urlRequest.setValue("\"\(version)\"", forHTTPHeaderField: "If-Match") }
         if let idempotencyKey = request.idempotencyKey { urlRequest.setValue(idempotencyKey, forHTTPHeaderField: "Idempotency-Key") }
@@ -328,10 +333,40 @@ public final class ApiClient: Sendable {
         return (checked?.host ?? address.hostAndPort, checked?.port ?? (address.isHttps ? 443 : 80))
     }
 
+    /// Adres żądania: ścieżka bazowa + `/` + `relative` (zapytanie i zakodowane segmenty bez zmian). Przy `apiV3` zamienia **ostatni**
+    /// segment `api/v1` w ścieżce bazowej na `api/v3`. Zły adres → `nil`.
+    static func versionedPath(_ base: URL, apiV3: Bool, relative: String) -> URL? {
+        var text = base.absoluteString
+        while text.hasSuffix("/") { text.removeLast() }
+        if apiV3 {
+            var searched = text.startIndex..<text.endIndex
+            while let range = text.range(of: "/api/v1", options: .backwards, range: searched) {
+                if range.upperBound == text.endIndex || text[range.upperBound] == "/" {
+                    text.replaceSubrange(range, with: "/api/v3")
+                    break
+                }
+                searched = text.startIndex..<range.lowerBound
+            }
+        }
+        return URL(string: text + "/" + relative)
+    }
+
     // MARK: Skróty
 
     public func get(_ path: String) async -> ApiResult {
         await execute(.get(path))
+    }
+
+    // MARK: Ustawienia jazd
+
+    /// `GET settings/ride-defaults` (`RideDefaultsDto`; program bez zapisanych ustawień zwraca wartości wbudowane z `version` 0).
+    public func rideDefaults() async -> ApiResult {
+        await get(RecordPaths.rideDefaults)
+    }
+
+    /// `PUT settings/ride-defaults` z `If-Match: "<ifMatch>"` (`0` — pierwszy zapis); `body` — ustawienia bez `version`.
+    public func putRideDefaults(_ body: JSONValue, ifMatch: Int) async -> ApiResult {
+        await execute(.json(.put, RecordPaths.rideDefaults, body, ifMatch: ifMatch))
     }
 
     /// `GET /system/info`.
@@ -363,6 +398,24 @@ public final class ApiClient: Sendable {
                 page += 1
             }
         }
+    }
+}
+
+// MARK: Raport „Analiza jazd” ([K] 8)
+
+extension ApiClient {
+    /// `reports/ride-analysis` z filtrami (puste nie idą do programu); `csv` — wariant `format=csv` ([K] 8.3).
+    public static func rideAnalysisPath(_ query: RideAnalysisQuery, csv: Bool = false) -> String {
+        "reports/ride-analysis" + ReportRepository.queryString([
+            ("horseId", query.horseId), ("riderId", query.riderId), ("from", query.from?.description), ("to", query.to?.description),
+            ("trainingTypeId", query.trainingTypeId), ("format", csv ? "csv" : nil),
+        ])
+    }
+
+    /// Raport w wariancie CSV prosto z programu: sekcja „Miesiące”, UTF‑8 z BOM, `;`, CRLF — surowe bajty pliku (jak `rideAnalysisCsv`
+    /// Androida; eksport z ekranu powstaje w telefonie z tych samych liczb).
+    public func rideAnalysisCsv(_ query: RideAnalysisQuery) async -> Result<Data, ApiFailure> {
+        await get(Self.rideAnalysisPath(query, csv: true)).map(\.body)
     }
 }
 

@@ -51,6 +51,9 @@ public struct ApiProblem: Codable, Hashable, Sendable {
     public static func parse(status: Int, body: Data?) -> ApiProblem {
         guard let body, !body.isEmpty, var parsed = try? JSONDecoder().decode(ApiProblem.self, from: body) else { return ApiProblem(status: status) }
         if parsed.status == nil { parsed.status = status }
+        // `current` (rekord z `409`) ze skalą zapisu liczb (`24.60`) — `JSONDecoder` czyta liczby przez `Double` i skalę gubi;
+        // nagranie jazdy z konfliktu trafia do magazynu i porównania jak w Androidzie (`BigDecimal`).
+        if parsed.current != nil, let scaled = try? JSONValue.parseKeepingScale(body), let current = scaled["current"] { parsed.current = current }
         return parsed
     }
 
@@ -68,6 +71,19 @@ public struct ApiProblem: Codable, Hashable, Sendable {
     public var isIdempotencyKeyInProgress: Bool { typeEnds(with: Self.idempotencyInProgressSuffix) }
     /// `422` `…/idempotency-key-reused`: klucz użyty wcześniej z inną treścią — „Wymaga poprawy”.
     public var isIdempotencyKeyReused: Bool { typeEnds(with: Self.idempotencyReusedSuffix) }
+    /// `409` `…/training-has-recording`: zmiana konia albo daty treningu, który ma nagranie jazdy ([K] 3.2) — rekord czeka w „Wymaga poprawy”.
+    public var isTrainingHasRecording: Bool { typeEnds(with: Self.trainingHasRecordingSuffix) }
+
+    public static let trainingHasRecordingSuffix = "/errors/training-has-recording"
+
+    /// Problem z komunikatem po polsku dla znanych typów bez opisu (`training-has-recording` — tekst `error_training_has_recording`
+    /// z `strings.xml`, `Messages.trainingHasRecording`), żeby operacja w „Wymaga poprawy” mówiła, co zrobić.
+    public func withKnownMessage() -> ApiProblem {
+        guard isTrainingHasRecording, message == nil else { return self }
+        var copy = self
+        copy.detail = Messages.trainingHasRecording
+        return copy
+    }
 
     /// Komunikat do pokazania: szczegóły albo tytuł programu; `nil`, gdy program nic nie podał.
     public var message: String? {

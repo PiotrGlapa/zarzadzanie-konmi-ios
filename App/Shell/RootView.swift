@@ -1,4 +1,5 @@
 import HorselyCore
+import HorselyKit
 import SwiftUI
 import UIKit
 
@@ -8,6 +9,8 @@ import UIKit
 struct RootView: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.scenePhase) private var scenePhase
+    /// Niezakończona jazda do pytania „Zapisz / Odrzuć” przy starcie aplikacji (NAG-09, Task 17).
+    @State private var rideRecovery: UnfinishedRide?
 
     var body: some View {
         @Bindable var router = environment.router
@@ -35,6 +38,12 @@ struct RootView: View {
                         .tag(AppTab.more)
                 }
                 .tint(HorselyColor.primary)
+                // Odzyskiwanie jazdy przy starcie (NAG-09): nie nad otwartym ekranem nagrywania (ten pyta sam).
+                .rideRecoveryAlert(
+                    Binding(get: { environment.router.ride == nil ? rideRecovery : nil }, set: { rideRecovery = $0 }),
+                    onSave: { ride in Task { handleRecovery(await environment.rideRecovery.saveReporting(ride)) } },
+                    onDiscard: { ride in Task { handleRecovery(await environment.rideRecovery.discardReporting(sessionId: ride.sessionId)) } }
+                )
             }
         }
         .tint(HorselyColor.primary)
@@ -52,13 +61,34 @@ struct RootView: View {
             await environment.prepareStore()
             await environment.cleanUpStalePush()
             await environment.startOnline()
+            // Pogoda czekających jazd (Task 25), po przywróceniu przerwanych wysyłek.
+            await environment.startWeather()
             await environment.processSharedInbox()
+            // Filmy, których przygotowanie przerwało zamknięcie aplikacji (decyzja A10).
+            await environment.prepareVideos()
         }
         .task { await environment.observeQueue() }
+        .task { await environment.observeActiveRide() }
+        .task(id: environment.workMode) {
+            // Po decyzji startowej kontrolera nagrywania (`RideRecovery` czeka na `prepareRelaunch`): przerwana albo zakończona
+            // i niezapisana jazda — pytanie; jazda wznowiona w tle — bez pytania (pasek NAG-01).
+            guard environment.workMode != .unset else { return }
+            await checkUnfinishedRide()
+            openFinishedRide()
+        }
         .task { await environment.observePushState() }
         .task { await openPushForTests() }
         .onChange(of: environment.connection.problem) { old, new in
             withAnimation { environment.indicator.problemChanged(from: old, to: new) }
+        }
+        .fullScreenCover(isPresented: Binding(get: { router.ride != nil }, set: { if !$0 { router.ride = nil } })) {
+            if let route = router.ride { RideFlowView(environment: environment, route: route) }
+        }
+        .onChange(of: router.ride) { _, route in
+            // Ekran nagrywania sam pyta o niezakończoną jazdę — pytanie z startu aplikacji nie wraca po jego zamknięciu.
+            // Po zamknięciu ekranów jazdy ponowne sprawdzenie: jazda zakończona, a niezapisana (np. zamknięty ekran zakończenia) nie
+            // może zginąć po cichu — wraca pytanie „Zapisz / Odrzuć”.
+            if route != nil { rideRecovery = nil } else { Task { await checkUnfinishedRide() } }
         }
         .fullScreenCover(isPresented: $router.showPairing) {
             PairingFlowView(purpose: .repair) { environment.router.showPairing = false }
@@ -67,9 +97,12 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             environment.appLock.sceneChanged(phase, settings: environment.settings)
             if phase == .active {
+                openFinishedRide()
+                Task { await checkUnfinishedRide() }
                 Task { await environment.processSharedInbox() }
                 // Powrót na pierwszy plan ponawia miniatury zdjęć koni także wtedy, gdy odświeżenie nie jest jeszcze należne (FR-008).
                 Task { await environment.horseDirectory.retryMissingThumbnails() }
+                environment.requestWeather()
             }
             guard environment.workMode == .online else { return }
             switch phase {
@@ -117,6 +150,40 @@ struct RootView: View {
             QuickActions.shared.pending = nil
             environment.router.handle(shortcut: type, mode: environment.workMode)
         }
+    }
+
+    /// Wynik „Zapisz / Odrzuć” z pytania przy starcie: zakończenie → ekran zakończenia; błąd → komunikat u dołu ekranu i ponowne pytanie
+    /// o stan sprawdzony po błędzie (wpis w dzienniku robi `RideRecovery`).
+    private func handleRecovery(_ outcome: RideActionOutcome) {
+        switch outcome {
+        case let .finished(id):
+            environment.router.openRideFinish(sessionId: id)
+        case .discarded:
+            break
+        case let .failed(key, pending):
+            environment.router.banner = BannerMessage(text: tr(key))
+            rideRecovery = pending
+        }
+    }
+
+    /// „Zakończ” z Live Activity zakończyło jazdę i otworzyło aplikację (`openAppWhenRun`): ekran zakończenia tej jazdy (hak Task 21).
+    /// Id odbiera się raz — z wejścia na pierwszy plan albo z obserwatora akcji (`HorselyApp`), zależnie od tego, co przyjdzie pierwsze.
+    private func openFinishedRide() {
+        guard environment.workMode != .unset, let id = RideActivityActions.shared.takeFinishedSessionId() else { return }
+        Task {
+            // Jak „Zakończ” na ekranie nagrywania: jazda po nieudanym zapisie końcowym (`.interrupted`) jest zamykana do zapisu.
+            await environment.rideRecovery.closeAfterFinish(sessionId: id)
+            environment.router.openRideFinish(sessionId: id)
+        }
+    }
+
+    /// Pytanie o niezakończoną albo niezapisaną jazdę — tylko gdy nie jest otwarty żaden ekran jazdy (wynik przychodzi asynchronicznie, więc
+    /// warunek sprawdza się po odpowiedzi; inaczej pytanie z wcześniejszego sprawdzenia wyskoczyłoby nad ekranem zakończenia).
+    private func checkUnfinishedRide() async {
+        guard environment.workMode != .unset, environment.router.ride == nil else { return }
+        let pending = await environment.rideRecovery.pending()
+        guard environment.router.ride == nil else { return }
+        rideRecovery = pending
     }
 
     /// Testy UI (`-UITestOpenPush <reminder|summary|backup|test>`, tylko Debug): symuluje dotknięcie wiadomości z serwera.

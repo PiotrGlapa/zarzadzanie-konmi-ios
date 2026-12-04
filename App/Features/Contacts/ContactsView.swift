@@ -304,7 +304,7 @@ struct ContactCardView: View {
         Task {
             switch try? await environment.entries.delete(.contact, id: contactId) {
             case let .saved(saved)?:
-                environment.router.banner = BannerMessage(text: tr("entry_deleted")) { Task { try? await environment.entries.undo(saved.undo) } }
+                environment.router.banner = BannerMessage(text: tr("entry_deleted"), saved: saved, entries: environment.entries)
                 dismiss()
             case let .rejected(.conflict(reason, _))? where reason == .inUse:
                 inUse = true

@@ -1,0 +1,167 @@
+{
+  "today": "2026-09-06",
+  "rideDefaults": null,
+  "trainingTypes": [
+    {
+      "key": "teren",
+      "name": "Teren"
+    }
+  ],
+  "horses": [
+    {
+      "key": "grom",
+      "name": "Grom",
+      "rideProfile": null
+    }
+  ],
+  "riders": [
+    {
+      "key": "jan",
+      "name": "Jan Kowalski"
+    }
+  ],
+  "rides": [
+    {
+      "key": "g1",
+      "horse": "grom",
+      "rider": "jan",
+      "type": "teren",
+      "trainingDate": "2026-09-01",
+      "recording": {
+        "startedAt": "2026-09-01T07:00:00Z",
+        "endedAt": "2026-09-01T08:06:00Z",
+        "timeZone": "Europe/Warsaw",
+        "totalSeconds": 3900,
+        "movingSeconds": 3900,
+        "stoppedSeconds": 0,
+        "pausedSeconds": 60,
+        "distanceMeters": 8500,
+        "avgMovingSpeedKmh": 7.85,
+        "maxSpeedKmh": 24.6,
+        "elevationGainM": 50,
+        "elevationLossM": 50,
+        "minAltitudeM": 100,
+        "maxAltitudeM": 150,
+        "walkSeconds": 2400,
+        "walkMeters": 3000,
+        "trotSeconds": 1200,
+        "trotMeters": 4000,
+        "canterSeconds": 300,
+        "canterMeters": 1500,
+        "walkAvgSpeedKmh": 4.5,
+        "trotAvgSpeedKmh": 12.0,
+        "canterAvgSpeedKmh": 18.0,
+        "walkAvgCadence": 98.0,
+        "trotAvgCadence": 142.0,
+        "canterAvgCadence": 168.0,
+        "canterCount": 1,
+        "longestCanterSeconds": 300,
+        "longestCanterMeters": 1500,
+        "loadPoints": 100.0,
+        "gaitThresholdsUsed": {
+          "stopMaxKmh": 1.5,
+          "walkMaxKmh": 7,
+          "trotMaxKmh": 15
+        },
+        "loadParamsUsed": {
+          "weightWalk": 1,
+          "weightTrot": 2,
+          "weightCanter": 3,
+          "climbPer10m": 1
+        },
+        "accelerometerUsed": true,
+        "weatherStatus": "Fetched",
+        "weatherTempC": 17.4,
+        "weatherFeelsLikeC": null,
+        "weatherPrecipMm": null,
+        "weatherWindKmh": null,
+        "weatherHumidityPct": null,
+        "weatherCode": null,
+        "trimmedStartSeconds": 0,
+        "trimmedEndSeconds": 0,
+        "algorithmVersion": 1,
+        "source": {
+          "platform": "android",
+          "device": "Pixel 8",
+          "appVersion": "3.0.0"
+        },
+        "trackFormat": "zk-track/1",
+        "pointCount": 3900,
+        "segments": []
+      }
+    },
+    {
+      "key": "g2",
+      "horse": "grom",
+      "rider": "jan",
+      "type": "teren",
+      "trainingDate": "2026-09-03",
+      "recording": {
+        "startedAt": "2026-09-03T07:00:00Z",
+        "endedAt": "2026-09-03T07:41:00Z",
+        "timeZone": "Europe/Warsaw",
+        "totalSeconds": 2400,
+        "movingSeconds": 2400,
+        "stoppedSeconds": 0,
+        "pausedSeconds": 60,
+        "distanceMeters": 4400,
+        "avgMovingSpeedKmh": 6.6,
+        "maxSpeedKmh": 14.5,
+        "elevationGainM": 20,
+        "elevationLossM": 20,
+        "minAltitudeM": 100,
+        "maxAltitudeM": 120,
+        "walkSeconds": 1800,
+        "walkMeters": 2400,
+        "trotSeconds": 600,
+        "trotMeters": 2000,
+        "canterSeconds": 0,
+        "canterMeters": 0,
+        "walkAvgSpeedKmh": 4.8,
+        "trotAvgSpeedKmh": 12.0,
+        "canterAvgSpeedKmh": null,
+        "walkAvgCadence": 96.0,
+        "trotAvgCadence": 140.0,
+        "canterAvgCadence": null,
+        "canterCount": 0,
+        "longestCanterSeconds": 0,
+        "longestCanterMeters": 0,
+        "loadPoints": 52.0,
+        "gaitThresholdsUsed": {
+          "stopMaxKmh": 1.5,
+          "walkMaxKmh": 7,
+          "trotMaxKmh": 15
+        },
+        "loadParamsUsed": {
+          "weightWalk": 1,
+          "weightTrot": 2,
+          "weightCanter": 3,
+          "climbPer10m": 1
+        },
+        "accelerometerUsed": true,
+        "weatherStatus": "None",
+        "weatherTempC": null,
+        "weatherFeelsLikeC": null,
+        "weatherPrecipMm": null,
+        "weatherWindKmh": null,
+        "weatherHumidityPct": null,
+        "weatherCode": null,
+        "trimmedStartSeconds": 0,
+        "trimmedEndSeconds": 0,
+        "algorithmVersion": 1,
+        "source": {
+          "platform": "android",
+          "device": "Pixel 8",
+          "appVersion": "3.0.0"
+        },
+        "trackFormat": "zk-track/1",
+        "pointCount": 2400,
+        "segments": []
+      }
+    }
+  ],
+  "query": {
+    "from": "2026-09-01",
+    "to": "2026-09-30"
+  }
+}

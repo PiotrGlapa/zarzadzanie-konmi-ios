@@ -3,13 +3,15 @@ import HorselyKit
 import SwiftUI
 
 /// Treningi konia (FR-M-TRN-04): filtry (rodzaj, zakres dat), „Treningów: N · Razem: kwota”, wiersze z paskiem koloru treningu
-/// (rodzaj, czas „X h Y min”, intensywność, wysokość przeszkód, ocena, trener), „Dodaj trening”.
+/// (rodzaj, czas „X h Y min”, intensywność, wysokość przeszkód, ocena, trener), „Dodaj trening”, „Nagraj jazdę”.
 struct TrainingsTab: View {
     @Environment(AppEnvironment.self) private var environment
     let horseId: String
     @State private var filter = TrainingFilter()
     @State private var list: TrainingList?
     @State private var names = DictionaryNames()
+    /// Nagrania treningów z listy (klucz — `id` treningu): ikona trasy i dystans w wierszu.
+    @State private var routes: [String: RecordingSummary] = [:]
     @State private var showingFilters = false
 
     private var today: LocalDate { environment.dates.today() }
@@ -33,6 +35,8 @@ struct TrainingsTab: View {
                 .accessibilityIdentifier("trainings-filters")
             }
             TabAddButton(title: "trainings_section_add", request: EntryRequest(kind: .training, horseId: horseId), identifier: "trainings-add")
+            // „Nagraj jazdę” z tym koniem (Task 17): ekran startu ma go wybranego, z „Zmień” zamiast listy.
+            RideRecordButton(horseId: horseId)
             if let list {
                 if list.trainings.isEmpty {
                     TabEmptyText(key: "trainings_section_empty_title", hint: "trainings_section_empty_hint")
@@ -48,7 +52,9 @@ struct TrainingsTab: View {
         }
         .task(id: LoadKey(filter: filter, revision: environment.dataRevision)) {
             await names.load(using: environment)
-            list = try? await environment.trainings.trainings(horseId: horseId, filter: filter)
+            let loaded = try? await environment.trainings.trainings(horseId: horseId, filter: filter)
+            routes = (try? await environment.recordings.summaries(loaded?.trainings.map(\.id) ?? [])) ?? [:]
+            list = loaded
         }
         .sheet(isPresented: $showingFilters) { filters }
     }
@@ -70,6 +76,7 @@ struct TrainingsTab: View {
                     Text(names.name(training.trainingTypeId) ?? Formats.dash).font(.body.weight(.semibold)).foregroundStyle(HorselyColor.onBackground)
                     if !parts.isEmpty { Text(parts.joined(separator: " · ")).font(.footnote).foregroundStyle(HorselyColor.onSurfaceVariant) }
                     if training.rating != nil { StarRatingDisplay(rating: training.rating).font(.footnote) }
+                    if let route = routes[training.id] { TrainingRouteLabel(meters: route.distanceMeters) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .trailing, spacing: 2) {

@@ -4,11 +4,13 @@ import SwiftUI
 
 /// Dział Treningi (T099, US11/2): treningi wszystkich koni od najnowszych — data, koń, rodzaj, czas, wysokość przeszkód przy skokach,
 /// trener, koszt, ocena gwiazdkami; filtry w arkuszu (okres, koń, rodzaj, trener, jeździec); stopka „Treningów: N · Razem: kwota”;
-/// „+” otwiera formularz treningu z wyborem konia.
+/// „+” otwiera formularz treningu z wyborem konia, „Nagraj jazdę” obok — start nagrywania; nad listą pasek trwającego nagrywania (NAG-01).
 struct TrainingsSectionView: View {
     @Environment(AppEnvironment.self) private var environment
     @State private var list: SectionList<LocalTraining>?
     @State private var names = SectionNames()
+    /// Nagrania treningów z listy (klucz — `id` treningu): ikona trasy i dystans w wierszu.
+    @State private var routes: [String: RecordingSummary] = [:]
     @State private var showingFilters = false
 
     var body: some View {
@@ -16,6 +18,12 @@ struct TrainingsSectionView: View {
         let today = environment.dates.today()
         NavigationStack {
             ScrollView {
+                // Pasek NAG-01 na górze listy, w treści przewijanej (bez jazdy nie ma wysokości — poprawka I1 Task 17).
+                if let banner = RideStartPolicy.banner(environment.activeRide) {
+                    RideBanner(content: banner) { environment.router.ride = .recording }
+                        .padding(.horizontal, Spacing.screenEdge)
+                        .padding(.vertical, Spacing.between)
+                }
                 if let list {
                     if list.items.isEmpty {
                         SectionEmpty(title: "trainings_section_empty_title", hint: "trainings_section_empty_hint")
@@ -44,10 +52,18 @@ struct TrainingsSectionView: View {
             }
             .connectionChrome()
             .navigationDestination(for: EntryRoute.self) { EntryDetailView(route: $0) }
-            .overlay(alignment: .bottomTrailing) { AddEntryButton(request: EntryRequest(kind: .training)) }
+            .overlay(alignment: .bottomTrailing) {
+                // „Nagraj jazdę” obok „+” (Task 17, jak `secondaryAction` działu w Androidzie); środek na wysokości środka „+”.
+                HStack(alignment: .bottom, spacing: Spacing.between) {
+                    RideRecordButton().padding(.bottom, Spacing.screenEdge + 6)
+                    AddEntryButton(request: EntryRequest(kind: .training))
+                }
+            }
             .task(id: LoadKey(query: filters.trainings, revision: environment.dataRevision)) {
                 await names.load(using: environment)
-                list = try? await environment.entries.trainings(filters.trainings)
+                let loaded = try? await environment.entries.trainings(filters.trainings)
+                routes = (try? await environment.recordings.summaries(loaded?.items.map(\.id) ?? [])) ?? [:]
+                list = loaded
             }
             .sheet(isPresented: $showingFilters) {
                 NavigationStack {
@@ -92,6 +108,7 @@ struct TrainingsSectionView: View {
                     Text(names.dictionaryName(training.trainingTypeId) ?? Formats.dash).font(.body.weight(.semibold)).foregroundStyle(HorselyColor.onBackground)
                     if !parts.isEmpty { Text(parts.joined(separator: " · ")).font(.footnote).foregroundStyle(HorselyColor.onSurfaceVariant) }
                     if training.rating != nil { StarRatingDisplay(rating: training.rating).font(.footnote) }
+                    if let route = routes[training.id] { TrainingRouteLabel(meters: route.distanceMeters) }
                     RecordMarkerLabel(type: .training, id: training.id)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

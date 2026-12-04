@@ -1,0 +1,33 @@
+{
+  "totalSeconds": 120,
+  "movingSeconds": 120,
+  "stoppedSeconds": 0,
+  "pausedSeconds": 0,
+  "distanceMeters": 467,
+  "avgMovingSpeedKmh": 14.00,
+  "maxSpeedKmh": 14.00,
+  "elevationGainM": null,
+  "elevationLossM": null,
+  "minAltitudeM": null,
+  "maxAltitudeM": null,
+  "walkSeconds": 0,
+  "walkMeters": 0,
+  "trotSeconds": 0,
+  "trotMeters": 0,
+  "canterSeconds": 120,
+  "canterMeters": 467,
+  "walkAvgSpeedKmh": null,
+  "trotAvgSpeedKmh": null,
+  "canterAvgSpeedKmh": 14.00,
+  "walkAvgCadence": null,
+  "trotAvgCadence": null,
+  "canterAvgCadence": 100.0,
+  "canterCount": 1,
+  "longestCanterSeconds": 120,
+  "longestCanterMeters": 467,
+  "loadPoints": 6.0,
+  "accelerometerUsed": true,
+  "segments": [
+    {"seq": 1, "gait": "Canter", "startOffsetSeconds": 0, "endOffsetSeconds": 120, "distanceMeters": 467, "avgSpeedKmh": 14.00, "maxSpeedKmh": 14.00, "avgCadence": 100.0, "elevationGainM": null}
+  ]
+}

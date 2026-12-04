@@ -277,6 +277,37 @@ public struct LocalReports {
         return rated.isEmpty ? nil : average(rated, places: 1)
     }
 
+    // MARK: Analiza jazd
+
+    /// Raport „Analiza jazd” z danych lokalnych (RAJ-04, RAJ-05): jazdy to nagrania z magazynu razem z treningiem (rodzaj, jeździec),
+    /// koniem i nazwami; ustawienia domyślne jazd i profile koni z magazynu (bez zapisanych — wartości wbudowane). Do magazynu idzie
+    /// tylko zawężenie po koniu i datach (okno obciążenia sięga 34 dni przed `from`); resztę filtrów i liczenie robi
+    /// `RideAnalysisCalculator`. Nagrania bez treningu (usuniętego, w koszu) są pomijane; punkty tras nie są czytane.
+    public func rideAnalysis(_ query: RideAnalysisQuery, today: LocalDate) throws -> RideAnalysisReport {
+        let loadFrom = query.from?.adding(days: -RideAnalysisCalculator.baselineFirst)
+        let recordings = try source.records(.trainingRecording, as: LocalTrainingRecording.self, horseId: query.horseId, from: loadFrom, to: query.to)
+        let trainings = Dictionary(
+            try source.records(.training, as: LocalTraining.self, horseId: query.horseId, from: loadFrom, to: query.to).map { ($0.id, $0) },
+            uniquingKeysWith: { _, last in last }
+        )
+        let horses = try CostCalculator.names(source, .horse)
+        let contacts = try CostCalculator.names(source, .contact)
+        let rides = recordings.compactMap { local -> RideInput? in
+            guard let training = trainings[local.recording.trainingId] else { return nil }
+            return RideInput(
+                trainingId: training.id, recordingId: local.recording.id, horseId: local.horseId, horseName: horses[local.horseId] ?? "",
+                riderContactId: training.riderContactId, riderName: training.riderContactId.flatMap { contacts[$0] },
+                trainingTypeId: training.trainingTypeId, trainingDate: local.trainingDate, recording: local.recording
+            )
+        }
+        let defaults = try source.find(.rideDefaults, id: LocalRideDefaults.ID, as: LocalRideDefaults.self)?.defaults ?? .builtIn
+        let profiles = Dictionary(
+            try source.records(.horseRideProfile, as: LocalHorseRideProfile.self).map { ($0.id, $0.profile) },
+            uniquingKeysWith: { _, last in last }
+        )
+        return RideAnalysisCalculator.compute(rides: rides, defaults: defaults, profiles: profiles, query: query, today: today)
+    }
+
     // MARK: Zawody jeźdźca
 
     public func riderCompetitions(riderId: String?, from: LocalDate?, to: LocalDate?, horseId: String?) throws -> RiderCompetitionsReport {

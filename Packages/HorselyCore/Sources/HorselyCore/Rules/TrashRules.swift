@@ -6,6 +6,7 @@ enum TrashRules {
     private static let ownerTypes: [AttachmentOwnerType: RecordType] = [
         .horse: .horse, .vetVisit: .vetVisit, .farrierVisit: .farrierVisit, .physioVisit: .physioVisit, .specialistVisit: .specialistVisit,
         .competition: .competition, .competitionStart: .competitionStart, .purchase: .purchase, .note: .note, .contact: .contact,
+        .training: .training,
     ]
 
     private static let horseOwned: [RecordType] = [.vetVisit, .farrierVisit, .physioVisit, .specialistVisit, .note, .training, .competitionStart, .reminder]
@@ -14,14 +15,24 @@ enum TrashRules {
         .vetVisit: "VetVisit", .farrierVisit: "FarrierVisit", .physioVisit: "PhysioVisit", .specialistVisit: "SpecialistVisit", .competitionStart: "CompetitionStart",
     ]
 
+    /// Korzeń partii. Parametry jazd konia mają `id` konia — nie mogą uchodzić za korzeń, którego `id` to to samo.
+    static func isRoot(_ record: any LocalRecord, _ rootId: String?) -> Bool {
+        record.id == rootId && record.recordType != .horseRideProfile
+    }
+
     /// Zależni (aktywni) od `root`: koń → jego wpisy i terminy, zawody → starty, wizyta/start → jej termin, każdy właściciel → załączniki.
     private static func dependents(_ session: RuleSession, of root: any LocalRecord) throws -> [any LocalRecord] {
         var result: [any LocalRecord] = []
         switch root.recordType {
         case .horse:
             for type in horseOwned { result += try session.records(type, horseId: root.id) }
+            // Parametry jazd konia (rekord o `id` konia) idą do kosza razem z koniem i wracają z nim ([K] 6.2).
+            result += try session.records(.horseRideProfile, horseId: root.id)
         case .competition:
             result += try session.ownerRecords(.competitionStart, root.id)
+        case .training:
+            // Nagranie jazdy idzie do kosza razem z treningiem, do tej samej partii (trasa zostaje w magazynie tras do trwałego usunięcia).
+            result += try session.ownerRecords(.trainingRecording, root.id)
         default:
             break
         }
@@ -54,7 +65,7 @@ enum TrashRules {
         guard let row = try session.row(type, id) else { throw session.notFound(type.rawValue, id) }
         let batch = try collect(session, root: row.record)
         let deletedIds = Set(batch.map(\.id))
-        for record in batch { try session.trash(record, batchId: id, primary: record.id == id) }
+        for record in batch { try session.trash(record, batchId: id, primary: isRoot(record, id)) }
         try reopenRemindersCompleted(by: deletedIds, session)
         try clearDeletedHorsePhotos(batch, session)
         return id
@@ -93,6 +104,10 @@ enum TrashRules {
             if let start = record as? LocalCompetitionStart, !ids.contains(start.competitionId), try session.competition(start.competitionId) == nil {
                 throw session.conflict(.invalidState, Messages.parentIsDeleted)
             }
+            if let recording = record as? LocalTrainingRecording, !ids.contains(recording.recording.trainingId),
+               try session.find(.training, recording.recording.trainingId, as: LocalTraining.self) == nil {
+                throw session.conflict(.invalidState, Messages.parentIsDeleted)
+            }
             if let horse = record as? LocalHorse {
                 let others = try session.all(.horse, as: LocalHorse.self)
                 if let problem = HorseRules.uniquenessProblem(name: horse.name, passportNumber: horse.passportNumber, isFoal: horse.isFoal, among: others, excluding: horse.id) {
@@ -102,7 +117,7 @@ enum TrashRules {
         }
         // Korzeń (id partii) pierwszy, żeby rekordy zależne widziały rodzica jako aktywnego.
         for row in rows.sorted(by: { $0.record.id == batchId && $1.record.id != batchId }) {
-            try session.untrash(row.record, primary: row.record.id == batchId)
+            try session.untrash(row.record, primary: isRoot(row.record, batchId))
         }
     }
 }

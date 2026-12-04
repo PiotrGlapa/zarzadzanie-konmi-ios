@@ -3,7 +3,7 @@ import HorselyKit
 import SwiftUI
 
 /// Karta konia (FR-M-KON-02): nagłówek (miniatura 72 pt, imię, imię stajenne, plakietka statusu, paszport, UELN, chip), przewijane
-/// zakładki Oś czasu · Terminy · Paszport · Treningi · Zawody · Zakupy · Załączniki (treść zakładek dochodzi w fazach US2/US4/US6),
+/// zakładki Oś czasu · Terminy · Paszport · Treningi · Jazdy · Zawody · Zakupy · Załączniki (treść zakładek dochodzi w fazach US2/US4/US6),
 /// „Edytuj”, zdjęcie z arkuszem akcji. Nieistniejący koń — „Nie znaleziono konia” z przyciskiem „Wróć”.
 struct HorseCardView: View {
     @Environment(AppEnvironment.self) private var environment
@@ -13,10 +13,11 @@ struct HorseCardView: View {
     init(horseId: String, initialTab: CardTab = .timeline) {
         self.horseId = horseId
         self._tab = State(initialValue: initialTab)
+        self._rides = State(initialValue: HorseRidesModel(horseId: horseId))
     }
 
     enum CardTab: CaseIterable, Hashable {
-        case timeline, reminders, passport, trainings, competitions, purchases, attachments
+        case timeline, reminders, passport, trainings, rides, competitions, purchases, attachments
 
         var titleKey: String {
             switch self {
@@ -24,6 +25,7 @@ struct HorseCardView: View {
             case .reminders: "horse_tab_reminders"
             case .passport: "horse_tab_passport"
             case .trainings: "horse_tab_trainings"
+            case .rides: "horse_tab_ride_settings"
             case .competitions: "horse_tab_competitions"
             case .purchases: "horse_tab_purchases"
             case .attachments: "horse_tab_attachments"
@@ -36,6 +38,8 @@ struct HorseCardView: View {
     @State private var showingPhotoSheet = false
     @State private var banner: String?
     @State private var overview: HorseOverview?
+    /// Zakładka „Jazdy” (własne parametry jazd) — stan edycji przeżywa zmianę zakładki.
+    @State private var rides: HorseRidesModel
 
     private var directory: HorseDirectory { environment.horseDirectory }
 
@@ -114,7 +118,7 @@ struct HorseCardView: View {
             return
         }
         let store = environment.attachments
-        let file = try await Task.detached { try store.prepare(data: image.jpeg, fileName: "zdjecie.jpg", mimeType: "image/jpeg") }.value
+        let file = try await Task.detached { try await store.prepare(data: image.jpeg, fileName: "zdjecie.jpg", mimeType: "image/jpeg") }.value
         guard let id = try await store.add(AttachmentOwner(type: .horse, id: horseId, horseId: horseId), [PendingAttachment(file: file)]).first else { return }
         try await environment.horses.choosePhoto(horseId: horseId, attachmentId: id)
         Task { _ = await environment.sendQueue() }
@@ -259,7 +263,7 @@ struct HorseCardView: View {
         }
     }
 
-    /// Treść zakładek: oś czasu, terminy, paszport, treningi, zawody, zakupy (US2) i załączniki (US6).
+    /// Treść zakładek: oś czasu, terminy, paszport, treningi, jazdy (3.0), zawody, zakupy (US2) i załączniki (US6).
     @ViewBuilder
     private func tabContent(_ horse: LocalHorse) -> some View {
         switch tab {
@@ -267,6 +271,7 @@ struct HorseCardView: View {
         case .reminders: RemindersTab(horseId: horse.id)
         case .passport: PassportTab(horse: horse)
         case .trainings: TrainingsTab(horseId: horse.id)
+        case .rides: RidesTab(model: rides) { banner = $0 }
         case .competitions: CompetitionsTab(horseId: horse.id)
         case .purchases: PurchasesTab(horseId: horse.id)
         case .attachments: AttachmentsSection(owner: AttachmentOwner(type: .horse, id: horse.id, horseId: horse.id), horseWide: true)

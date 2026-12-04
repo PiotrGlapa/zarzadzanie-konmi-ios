@@ -1,0 +1,129 @@
+{
+  "rideCount": 4,
+  "distanceMeters": 14800,
+  "totalSeconds": 8220,
+  "months": [
+    {
+      "month": "2026-09",
+      "rideCount": 4,
+      "distanceMeters": 14800,
+      "totalSeconds": 8220,
+      "elevationGainM": 15,
+      "walkSeconds": 6000,
+      "trotSeconds": 2100,
+      "canterSeconds": 120,
+      "stoppedSeconds": 0,
+      "walkMeters": 7200,
+      "trotMeters": 7000,
+      "canterMeters": 600
+    }
+  ],
+  "load": [
+    {
+      "horseId": "cma",
+      "horseName": "Ćma",
+      "parameters": {
+        "weightWalk": 1,
+        "weightTrot": 2,
+        "weightCanter": 3,
+        "climbPer10m": 1,
+        "warnPercent": 30,
+        "heavyRidePoints": 60,
+        "ownFields": []
+      },
+      "weeks": [
+        { "weekStart": "2026-08-31", "points": 50.0 },
+        { "weekStart": "2026-09-07", "points": 20.0 }
+      ],
+      "warnings": []
+    },
+    {
+      "horseId": "dukat",
+      "horseName": "Dukat",
+      "parameters": {
+        "weightWalk": 1,
+        "weightTrot": 2,
+        "weightCanter": 3,
+        "climbPer10m": 1,
+        "warnPercent": 30,
+        "heavyRidePoints": 60,
+        "ownFields": []
+      },
+      "weeks": [
+        { "weekStart": "2026-08-31", "points": 67.5 },
+        { "weekStart": "2026-09-07", "points": 40.0 }
+      ],
+      "warnings": []
+    }
+  ],
+  "condition": [
+    {
+      "month": "2026-09",
+      "trotAvgSpeedKmh": 12.00,
+      "trotAvgCadence": 146.67,
+      "canterAvgSpeedKmh": 18.00,
+      "canterAvgCadence": 170.00
+    }
+  ],
+  "rest": [
+    {
+      "horseId": "cma",
+      "horseName": "Ćma",
+      "lastHeavyRideDate": null,
+      "daysSinceLastHeavyRide": null,
+      "daysWithoutRide": 28
+    },
+    {
+      "horseId": "dukat",
+      "horseName": "Dukat",
+      "lastHeavyRideDate": "2026-09-05",
+      "daysSinceLastHeavyRide": 25,
+      "daysWithoutRide": 28
+    }
+  ],
+  "riders": [
+    {
+      "riderContactId": "anna",
+      "riderName": "Anna Nowak",
+      "rideCount": 2,
+      "distanceMeters": 7800,
+      "totalSeconds": 3420,
+      "walkSeconds": 1800,
+      "trotSeconds": 1500,
+      "canterSeconds": 120
+    },
+    {
+      "riderContactId": "jan",
+      "riderName": "Jan Kowalski",
+      "rideCount": 1,
+      "distanceMeters": 4000,
+      "totalSeconds": 2400,
+      "walkSeconds": 1800,
+      "trotSeconds": 600,
+      "canterSeconds": 0
+    },
+    {
+      "riderContactId": null,
+      "riderName": "Bez jeźdźca",
+      "rideCount": 1,
+      "distanceMeters": 3000,
+      "totalSeconds": 2400,
+      "walkSeconds": 2400,
+      "trotSeconds": 0,
+      "canterSeconds": 0
+    }
+  ],
+  "records": {
+    "longestDistance": { "trainingId": "j2", "recordingId": "j2", "trainingDate": "2026-09-05", "horseId": "dukat", "value": 6100 },
+    "longestDuration": { "trainingId": "j2", "recordingId": "j2", "trainingDate": "2026-09-05", "horseId": "dukat", "value": 2520 },
+    "longestCanter": { "trainingId": "j2", "recordingId": "j2", "trainingDate": "2026-09-05", "horseId": "dukat", "value": 120 },
+    "maxSpeed": { "trainingId": "j2", "recordingId": "j2", "trainingDate": "2026-09-05", "horseId": "dukat", "value": 22.00 }
+  },
+  "routes": [
+    { "recordingId": "j1", "trainingId": "j1", "version": 1 },
+    { "recordingId": "j2", "trainingId": "j2", "version": 1 },
+    { "recordingId": "j3", "trainingId": "j3", "version": 1 },
+    { "recordingId": "j4", "trainingId": "j4", "version": 1 }
+  ],
+  "weather": []
+}

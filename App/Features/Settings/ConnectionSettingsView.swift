@@ -3,7 +3,7 @@ import HorselyKit
 import SwiftUI
 
 /// Ustawienia (T131, FR-M-UST-00): w tej kolejności — „Połączenie z programem” (tylko online) · „Tryb pracy” · „Powiadomienia” ·
-/// „Blokada aplikacji” · „Dane” · „Wygląd”. „Kopia zapasowa” i „O aplikacji” są w menu „Więcej”.
+/// „Blokada aplikacji” · „Dane” · „Jazdy: chody i obciążenie” · „Wygląd”. „Kopia zapasowa” i „O aplikacji” są w menu „Więcej”.
 struct SettingsHubView: View {
     @Environment(AppEnvironment.self) private var environment
 
@@ -21,6 +21,8 @@ struct SettingsHubView: View {
                 .accessibilityIdentifier("settings-app-lock")
             NavigationLink(value: SettingsDestination.data) { Text("data_settings_title") }
                 .accessibilityIdentifier("settings-data")
+            NavigationLink(value: SettingsDestination.rides) { Text("ride_settings_title") }
+                .accessibilityIdentifier("settings-rides")
             NavigationLink(value: SettingsDestination.appearance) { Text("appearance_settings_title") }
                 .accessibilityIdentifier("settings-appearance")
         }
@@ -35,6 +37,7 @@ struct SettingsHubView: View {
             case .notifications: NotificationSettingsView()
             case .appLock: AppLockSettingsView()
             case .data: DataSettingsView()
+            case .rides: RideSettingsView()
             case .appearance: AppearanceSettingsView()
             case let .address(id): AddressEditView(addressId: id)
             }
@@ -48,6 +51,7 @@ enum SettingsDestination: Hashable {
     case notifications
     case appLock
     case data
+    case rides
     case appearance
     /// `nil` — nowy adres.
     case address(String?)

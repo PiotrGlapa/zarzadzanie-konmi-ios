@@ -84,6 +84,7 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>
+		<string>location</string>
 		<string>processing</string>
 		<string>remote-notification</string>
 	</array>
@@ -98,9 +99,33 @@
 		<string>pl.glapa.horsely.refresh</string>
 		<string>pl.glapa.horsely.sync</string>
 		<string>pl.glapa.horsely.backup</string>
+		<string>pl.glapa.horsely.video</string>
+		<string>pl.glapa.horsely.tracks</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict/>
+	<key>UTImportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.topografix.gpx</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.xml</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>gpx</string>
+				</array>
+				<key>public.mime-type</key>
+				<array>
+					<string>application/gpx+xml</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
 	<key>UIRequiredDeviceCapabilities</key>
 	<array>
 		<string>arm64</string>
@@ -115,6 +140,14 @@
 	<string>Aplikacja łączy się z programem Horsely uruchomionym na komputerze w Twojej sieci domowej.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Odblokowanie aplikacji z danymi stajni</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Aplikacja zapisuje trasę z GPS tylko wtedy, gdy nagrywasz jazdę. Zezwól na dokładną lokalizację „podczas używania aplikacji”.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Dźwięk w filmach z aparatu podczas nagrywania</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Zapis zdjęć i filmów z jazdy do galerii</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>

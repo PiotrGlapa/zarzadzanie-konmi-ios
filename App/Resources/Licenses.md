@@ -15,7 +15,7 @@ for the specific language governing permissions and limitations under the Licens
 
 Użyte ikony: `add`, `assessment`, `backup`, `bug_report`, `cloud_sync`, `contacts`, `delete`, `directions_run`,
 `edit`, `edit_note`, `emoji_events`, `event`, `fitness_center`, `handyman`, `healing`, `home`, `info`,
-`medical_services`, `menu_book`, `more_horiz`, `person`, `settings`, `shopping_cart`, `star` (wariant wypełniony),
+`medical_services`, `menu_book`, `more_horiz`, `person`, `route`, `settings`, `shopping_cart`, `star` (wariant wypełniony),
 `star_outline`, `vaccines`, `warning`.
 
 ## Rysunki własne

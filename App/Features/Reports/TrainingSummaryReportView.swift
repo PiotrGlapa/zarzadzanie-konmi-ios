@@ -12,6 +12,14 @@ struct TrainingSummaryReportView: View {
     @State private var parameter: TrainingParameter = .duration
     @State private var load: ReportLoad<TrainingSummaryReport> = .loading
     @State private var pdfCharts: [ChartImage] = []
+    /// Jazdy z nagraniem w pokazanym zakresie (wzmianka z przejściem do „Analizy jazd”).
+    @State private var recorded = RecordedRides.none
+    @State private var analysis: RideAnalysisQuery?
+
+    /// `horseId` — koń wybrany od początku (zrzuty ekranu); domyślnie pierwszy z listy.
+    init(horseId: String? = nil) {
+        _horseId = State(initialValue: horseId)
+    }
 
     var body: some View {
         let today = environment.dates.today()
@@ -37,6 +45,7 @@ struct TrainingSummaryReportView: View {
     private func content(today: LocalDate, horses: [(id: String, name: String)]) -> some View {
         let selectedHorse = horseId ?? horses.first?.id
         let day = anchor ?? today
+        let period = range.period(day)
         let report = load.report
         let parameters = report.map(ReportCharts.availableParameters) ?? []
         let shown = parameters.contains(parameter) ? parameter : parameters.first
@@ -66,6 +75,11 @@ struct TrainingSummaryReportView: View {
                                             fromMemory: load.fromMemory, fetchedAt: load.fetchedAt),
             accessory: navigator
         ) {
+            if let report, recorded.count > 0 {
+                RecordedMentionCard(rides: recorded, total: report.total?.count ?? 0) {
+                    analysis = RideAnalysisQuery(horseId: selectedHorse, from: period.from, to: period.to)
+                }
+            }
             if let report, let shown, let chart = ReportCharts.progress(report, shown) {
                 InfoCard(tone: .neutral) {
                     VStack(alignment: .leading, spacing: Spacing.between) {
@@ -97,9 +111,16 @@ struct TrainingSummaryReportView: View {
             }
             .pickerStyle(.segmented)
         }
+        .navigationDestination(item: $analysis) { RideAnalysisReportView(carried: $0) }
         .task(id: LoadKey(horseId: selectedHorse, range: range, anchor: day, revision: environment.dataRevision)) {
             guard let selectedHorse else { return }
-            load = await ReportLoad.run { try await environment.reports.trainingSummary(horseId: selectedHorse, range: range, anchor: day) }
+            let result = await ReportLoad.run { try await environment.reports.trainingSummary(horseId: selectedHorse, range: range, anchor: day) }
+            var rides: RecordedRides?
+            if result.report != nil { rides = try? await environment.reports.recordedRides(horseId: selectedHorse, from: period.from, to: period.to) }
+            // Zadanie przerwane w trakcie liczenia wzmianki (nowe filtry) nie nadpisuje nowszego wyniku.
+            guard !Task.isCancelled else { return }
+            load = result
+            recorded = rides ?? .none
             var images: [ChartImage] = []
             if let report = load.report {
                 for item in ReportCharts.availableParameters(report) {
