@@ -104,6 +104,8 @@ struct RideTrendChartView: View {
 
     var body: some View {
         let axis = RideDateAxis(chart.series.flatMap { $0.points.map(\.date) })
+        // Sama jedna wartość nie wyznacza zakresu (oś zostałaby bez liczb) — wtedy oś zaczyna się od zera, jak w Androidzie.
+        let flat = Set(chart.series.flatMap { $0.points.map(\.value.double) }).count == 1
         VStack(alignment: .leading, spacing: Spacing.between) {
             Text(chart.title).font(.subheadline.weight(.semibold))
             Chart {
@@ -122,13 +124,12 @@ struct RideTrendChartView: View {
             .chartXScale(domain: axis.domain)
             .chartXAxis {
                 AxisMarks(values: axis.ticks.map(\.date)) { value in
+                    // Bez pionowych linii siatki (jak w Androidzie) — przy jednej dacie linia przekreślałaby jej napis.
                     let tick = axis.tick(at: value.as(Date.self))
-                    AxisGridLine()
-                    AxisTick()
                     AxisValueLabel(anchor: tick?.anchor, collisionResolution: .disabled) { Text(tick?.label ?? "") }
                 }
             }
-            .chartYScale(domain: .automatic(includesZero: false))
+            .chartYScale(domain: .automatic(includesZero: flat))
             .chartLegend(position: .bottom, alignment: .leading)
             .frame(height: 220)
             .dynamicTypeSize(rideChartTypeSizes)
