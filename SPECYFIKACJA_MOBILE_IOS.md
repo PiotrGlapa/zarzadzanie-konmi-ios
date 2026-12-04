@@ -2043,6 +2043,18 @@ Androidzie 3.0.2; różnice:
   JSON, pola techniczne pominięte) dotyczy rekordów jazd: ustawień, parametrów konia i nagrania; pozostałe rekordy iOS pokazuje
   jak dotąd.
 
+### 9.14 Raport „Analiza jazd”
+
+Filtry, kolejność i treść sekcji, teksty, puste stany, wzmianka „Z nagraniem” w innych raportach, zawartość CSV i PDF oraz
+rozstrzyganie „z programu czy z telefonu” jak w Androidzie 3.0.2; różnice:
+
+- **Odświeżanie**: raport wczytuje się od nowa po zmianie filtrów, po powrocie na ekran, po nowych danych pobranych z programu
+  i po „Spróbuj ponownie” na karcie błędu. Jak w pozostałych raportach iOS nie ma przycisku „Wczytaj raport ponownie” na górnym
+  pasku.
+- **„Mapa tras”** to mapa satelitarna MapKit bez gestów. MapKit jest w systemie zawsze, więc nie ma komunikatu „Mapa
+  niedostępna” ani rysunku tras zastępującego mapę (Android bez klucza map albo Usług Google Play).
+- **Filtry** w arkuszu to systemowe listy wyboru (koń, jeździec, rodzaj treningu, okres), jak w pozostałych raportach iOS.
+
 ---
 
 ## 9. Wymagania platformy iOS

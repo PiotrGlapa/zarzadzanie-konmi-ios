@@ -60,6 +60,9 @@ struct RiderTrainingsReportView: View {
     @State private var names = SectionNames()
     @State private var load: ReportLoad<RiderTrainingsReport> = .loading
     @State private var pdfCharts: [ChartImage] = []
+    /// Które z treningów raportu mają nagranie (wzmianka z przejściem do „Analizy jazd”).
+    @State private var recorded = RecordedRides.none
+    @State private var analysis: RideAnalysisQuery?
 
     /// `riderId` — jeździec wybrany od początku (zrzuty ekranu); domyślnie wszyscy jeźdźcy.
     init(riderId: String? = nil) {
@@ -80,16 +83,25 @@ struct RiderTrainingsReportView: View {
             fileName: ReportFormat.fileName(table?.title ?? ReportTexts.riderTrainingsTitle, today: today, fromMemory: load.fromMemory, fetchedAt: load.fetchedAt),
             showsTotals: false, collapsibleRows: true
         ) {
-            if let report = load.report { RiderTrainingsSummaryView(report: report) }
+            if let report = load.report {
+                RiderTrainingsSummaryView(report: report, recorded: recorded) {
+                    analysis = RideAnalysisQuery(horseId: filter.horseId, riderId: filter.riderId, from: range.from, to: range.to)
+                }
+            }
         } filters: {
             RiderReportFilterFields(filter: $filter, riders: RiderReportSupport.riders(names), horses: horses, today: today)
         }
+        .navigationDestination(item: $analysis) { RideAnalysisReportView(carried: $0) }
         .task { await names.load(using: environment) }
         .task(id: LoadKey(riderId: filter.riderId, horseId: filter.horseId, from: range.from, to: range.to, revision: environment.dataRevision)) {
             let current = filter
-            load = await ReportLoad.run {
+            let result = await ReportLoad.run {
                 try await environment.reports.riderTrainings(riderId: current.riderId, from: range.from, to: range.to, horseId: current.horseId)
             }
+            var rides: RecordedRides?
+            if let report = result.report { rides = try? await environment.reports.recordedRides(trainingIds: report.rows.map(\.trainingId)) }
+            load = result
+            recorded = rides ?? .none
             pdfCharts = load.report.map(Self.chartImages) ?? []
         }
     }
@@ -108,6 +120,9 @@ struct RiderTrainingsReportView: View {
 /// koszt), przełącznik „Liczba treningów / Łączny czas” z wykresem grup i karty grup (konie albo jeźdźcy).
 struct RiderTrainingsSummaryView: View {
     let report: RiderTrainingsReport
+    /// Jazdy z nagraniem wśród treningów raportu; zero — bez wzmianki.
+    var recorded = RecordedRides.none
+    var onOpenAnalysis: () -> Void = {}
     @State private var metric: GroupMetric = .count
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -116,6 +131,7 @@ struct RiderTrainingsSummaryView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.beforeSection) {
             tiles
+            if recorded.count > 0 { RecordedMentionCard(rides: recorded, total: report.rows.count, onOpen: onOpenAnalysis) }
             if let chart = ReportCharts.riderGroups(report, metric: metric) {
                 InfoCard(tone: .neutral) {
                     VStack(alignment: .leading, spacing: Spacing.between) {

@@ -2,10 +2,10 @@ import HorselyCore
 import HorselyKit
 import SwiftUI
 
-/// Lista raportów (T108): pięć raportów programu z opisami.
+/// Lista raportów (T108): raporty programu z opisami.
 struct ReportsListView: View {
     enum Route: String, Hashable, CaseIterable {
-        case costs, balance, trainingSummary, riderTrainings, riderCompetitions
+        case costs, balance, trainingSummary, riderTrainings, riderCompetitions, rideAnalysis
 
         var titleKey: String {
             switch self {
@@ -14,6 +14,7 @@ struct ReportsListView: View {
             case .trainingSummary: "reports_training_summary"
             case .riderTrainings: "reports_rider_trainings"
             case .riderCompetitions: "reports_rider_competitions"
+            case .rideAnalysis: "reports_ride_analysis"
             }
         }
 
@@ -53,6 +54,7 @@ struct ReportsListView: View {
             case .trainingSummary: TrainingSummaryReportView()
             case .riderTrainings: RiderTrainingsReportView()
             case .riderCompetitions: RiderCompetitionsReportView()
+            case .rideAnalysis: RideAnalysisReportView()
             }
         }
     }
@@ -127,6 +129,14 @@ struct ReportScaffold<Charts: View, Filters: View>: View {
     var collapsibleRows = false
     /// Element pod opisem filtrów, nad sumami (np. przejście do poprzedniego i następnego okresu).
     var accessory: AnyView?
+    /// `false` — raport nie ma kart wierszy ani uwag pod nimi (własne sekcje w miejscu wykresów, np. „Analiza jazd”).
+    var showsRows = true
+    /// Osobna tabela dla PDF (domyślnie ta sama co CSV).
+    var pdfTable: TabularReport?
+    /// Tytuł karty błędu; `nil` — sam komunikat (odmowa programu).
+    var failureTitleKey: String? = "reports_needs_connection_title"
+    /// „Spróbuj ponownie” na karcie błędu; `nil` — bez przycisku.
+    var onRetry: (() -> Void)?
     @ViewBuilder let charts: () -> Charts
     @ViewBuilder let filters: () -> Filters
 
@@ -152,7 +162,7 @@ struct ReportScaffold<Charts: View, Filters: View>: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 ReportExportMenu(table: table, isEmpty: isEmpty, fileName: fileName, filterLines: filterLines, fromMemory: fromMemory, fetchedAt: fetchedAt,
-                                 charts: pdfCharts)
+                                 charts: pdfCharts, pdfTable: pdfTable)
             }
         }
         .sheet(isPresented: $showingFilters) { filterSheet }
@@ -172,14 +182,33 @@ struct ReportScaffold<Charts: View, Filters: View>: View {
         if loading {
             ProgressView().frame(maxWidth: .infinity).padding(.vertical, 32)
         } else if let failure {
-            InfoCard(tone: .warning) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("reports_needs_connection_title").font(.headline)
-                    Text(failure).font(.subheadline)
-                }
-            }
+            failureCard(failure)
         } else if let table {
             tableContent(table)
+        }
+    }
+
+    @ViewBuilder
+    private func failureCard(_ message: String) -> some View {
+        let texts = VStack(alignment: .leading, spacing: 4) {
+            if let failureTitleKey { Text(LocalizedStringKey(failureTitleKey)).font(.headline) }
+            Text(message).font(.subheadline)
+            if let onRetry {
+                Button(tr("common_retry"), action: onRetry)
+                    .buttonStyle(.bordered)
+                    .tint(HorselyColor.primary)
+                    .frame(minHeight: Spacing.minTouchTarget)
+                    .accessibilityIdentifier("report-retry")
+            }
+        }
+        if failureTitleKey != nil {
+            InfoCard(tone: .warning) { texts }
+        } else {
+            texts
+                .foregroundStyle(HorselyColor.onErrorContainer)
+                .padding(Spacing.cardPadding)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(HorselyColor.errorContainer, in: RoundedRectangle(cornerRadius: Spacing.cardRadius))
         }
     }
 
@@ -204,6 +233,11 @@ struct ReportScaffold<Charts: View, Filters: View>: View {
             .accessibilityIdentifier("report-totals")
         }
         charts()
+        if showsRows { rows(table) }
+    }
+
+    @ViewBuilder
+    private func rows(_ table: TabularReport) -> some View {
         if collapsibleRows {
             if !table.rows.isEmpty {
                 Button {
