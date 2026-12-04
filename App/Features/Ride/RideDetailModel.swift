@@ -118,6 +118,9 @@ final class RideDetailModel {
     @ObservationIgnored private let parameters: @Sendable (_ horseId: String) async -> EffectiveRideParameters?
     @ObservationIgnored private var currentParameters: EffectiveRideParameters?
     @ObservationIgnored private(set) var trackKey: TrackKey?
+    /// Nagranie (z wersją), którego trasa jest naprawdę wczytana. Na czas odczytu nowej wersji tej samej jazdy ekran pokazuje poprzednią
+    /// trasę, ale przycięcie i przeliczenie czekają na trasę bieżącej wersji (Task 30).
+    @ObservationIgnored private var loadedKey: TrackKey?
     @ObservationIgnored private var hadTrack = false
     @ObservationIgnored private var trackTask: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
@@ -184,7 +187,10 @@ final class RideDetailModel {
             let loaded = await recordings.track(key.recordingId)
             guard !Task.isCancelled, let self, self.trackKey == key else { return }
             self.track = loaded.map { .ready($0) } ?? .unavailable
-            if loaded != nil { self.hadTrack = true }
+            if loaded != nil {
+                self.hadTrack = true
+                self.loadedKey = key
+            }
         }
     }
 
@@ -212,7 +218,8 @@ final class RideDetailModel {
         guard let view = recording, !preparingGpx, gpxShare == nil else { return nil }
         preparingGpx = true
         defer { preparingGpx = false }
-        var route = track.track
+        // Trasa z ekranu tylko wtedy, gdy należy do bieżącej wersji nagrania; inaczej repozytorium (pobierze aktualną albo nic).
+        var route = loadedKey == TrackKey(view.recording) ? track.track : nil
         if route == nil { route = await recordings.track(view.recording.id) }
         guard let route else { return tr("ride_stats_track_unavailable") }
         do {
@@ -270,11 +277,18 @@ final class RideDetailModel {
     /// Wspólny przebieg zmiany nagrania: liczenie poza głównym wątkiem, zapis przez `RecordingRepository.save`. Błąd liczenia przy
     /// przycinaniu (`TrackTrimError`) to „za mało trasy”; każdy inny błąd — komunikat i zdjęcie blokady.
     func change(_ action: RideRecordingAction, _ build: @escaping Build) async {
-        guard let view = recording, let route = track.track, !busy else { return }
+        guard recording != nil, track.track != nil, !busy else { return }
         busy = true
         defer { busy = false }
         trimRefused = false
         trimFailure = nil
+        // Na ekranie może jeszcze być trasa poprzedniej wersji nagrania (np. zmienionego w programie) — liczymy wyłącznie z trasy bieżącej
+        // wersji. Gdy jej nie udało się wczytać ani pobrać, zmiana nie startuje ze starych punktów (SPEC 9.15).
+        if loadedKey != trackKey { await trackTask?.value }
+        guard let view = recording, let route = track.track, let key = trackKey, loadedKey == key, key == TrackKey(view.recording) else {
+            finish(action, .failed(tr("ride_stats_track_unavailable")))
+            return
+        }
         let built: (Recording, Track)
         do {
             guard let value = try await Self.compute(build, view, route, currentParameters) else {

@@ -376,6 +376,23 @@ final class RideRoutesModelTests: XCTestCase {
         XCTAssertEqual(model.state, .hidden)
     }
 
+    /// Task 30: nagranie zmienione w programie (nowa wersja, np. przycięte) nie zostaje na mapie z trasą poprzedniej wersji.
+    func testANewVersionOfARecordingLoadsItsRouteAgain() async throws {
+        let log = RouteLog()
+        let model = model(log)
+        let first = try routes(["a"])
+        model.show(first)
+        await model.wait()
+        XCTAssertEqual(drawing(model)?.loaded, 1)
+
+        let changed = try JSONDecoder().decode([RideRoute].self, from: Data(#"[{"recordingId":"a","trainingId":"t-a","version":2}]"#.utf8))
+        model.show(changed)
+        await model.wait()
+        XCTAssertEqual(drawing(model)?.loaded, 1)
+        let requested = await log.requested
+        XCTAssertEqual(requested, ["a", "a"], "nowa wersja wczytuje trasę od nowa")
+    }
+
     func testRoutesComeFromTheStore() async throws {
         let env = makeEnvironment(mode: .standalone, variant: .light)
         _ = try await RideAnalysisSeed.seed(env)

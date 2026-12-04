@@ -246,7 +246,9 @@ public final class RecordingRepository: Sendable {
                   let old = try row.record(as: LocalTrainingRecording.self), old.recording.weatherStatus == .pending,
                   InstantText.epochMillis(old.recording.startedAt) == InstantText.epochMillis(original.startedAt),
                   InstantText.epochMillis(old.recording.endedAt) == InstantText.epochMillis(original.endedAt),
-                  let track = try access.track(recordingId: id)
+                  let track = try access.track(recordingId: id),
+                  // Stara trasa (nagranie zmienione w programie) nie może wrócić do programu pod nową wersją.
+                  !Self.isStale(track, row: row)
             else { return (.changed, []) }
             if !standalone, row.syncState == .conflict || row.syncState == .projected { return (.blocked, []) }
             let updated = old.recording.withWeather(status, values)
@@ -333,7 +335,9 @@ public final class RecordingRepository: Sendable {
                   let record = try row.record(as: LocalTrainingRecording.self)
             else { return nil }
             let pending = try access.operations().contains { $0.kind == .putRecording && $0.recordId == row.id && $0.state.isUnsent }
-            return RecordingView(recording: record.recording, hasTrack: try access.track(recordingId: row.id) != nil, pendingUpload: pending)
+            // Trasa starsza niż zsynchronizowane nagranie nie jest „w telefonie” — ekran pobierze aktualną.
+            let hasTrack = try access.track(recordingId: row.id).map { !Self.isStale($0, row: row) } ?? false
+            return RecordingView(recording: record.recording, hasTrack: hasTrack, pendingUpload: pending)
         }
     }
 
@@ -353,37 +357,54 @@ public final class RecordingRepository: Sendable {
         }
     }
 
-    /// Czy trasa nagrania leży w telefonie (jej wczytanie nie wymaga pobierania z programu) — limit pobierania mapy raportu.
+    /// Czy aktualna trasa nagrania leży w telefonie (jej wczytanie nie wymaga pobierania z programu) — limit pobierania mapy raportu.
+    /// Trasa starsza niż zsynchronizowane nagranie (zmienione w programie) się nie liczy — `track` ją pobierze.
     public func hasTrack(_ recordingId: String) async -> Bool {
-        (try? await store.track(recordingId: recordingId)) != nil
+        (try? await store.read { access in
+            guard let stored = try access.track(recordingId: recordingId) else { return false }
+            return !Self.isStale(stored, row: try access.get(.trainingRecording, id: recordingId))
+        }) ?? false
     }
 
-    /// Punkty trasy nagrania: z magazynu tras; gdy ich brak (nagranie pobrane z programu), a program ma `trainingRecordings` — pobranie
-    /// `GET trainings/{id}/recording` i zapis w telefonie. `nil`, gdy trasy nie ma i nie da się jej pobrać (tryb samodzielny, brak sieci,
-    /// uszkodzona trasa).
+    /// Trasa w telefonie jest nieaktualna: nagranie `Synced` ma wyższą wersję niż trasa (nagranie zmieniono w programie, np. przycięto,
+    /// a nową trasę dopiero trzeba pobrać). Wiersze z niewysłaną zmianą i z trybu samodzielnego mają trasę zawsze aktualną — zapisuje ją
+    /// telefon razem z wierszem.
+    static func isStale(_ stored: StoredTrack, row: StoredRecord?) -> Bool {
+        guard let row, row.syncState == .synced else { return false }
+        return stored.version < row.version
+    }
+
+    /// Punkty trasy nagrania: z magazynu tras; gdy ich brak (nagranie pobrane z programu) albo trasa jest starsza niż zsynchronizowane
+    /// nagranie, a program ma `trainingRecordings` — pobranie `GET trainings/{id}/recording` (`TrackFetch`) i zapis w telefonie.
+    /// `nil`, gdy aktualnej trasy nie ma i nie da się jej pobrać (tryb samodzielny, brak sieci, uszkodzona trasa). Różnica względem
+    /// Androida (SPEC 9.15): starej trasy nie zwraca — przycięcie, przeliczenie, mapa, GPX i raport nie liczą po cichu ze starych punktów.
     public func track(_ recordingId: String) async -> Track? {
-        if let stored = try? await store.track(recordingId: recordingId) { return decode(recordingId, stored.data) }
-        guard !standalone, let client, await capabilities().trainingRecordings,
-              let row = try? await store.get(.trainingRecording, id: recordingId), !row.isDeleted,
+        let row = try? await store.get(.trainingRecording, id: recordingId)
+        let stored = try? await store.track(recordingId: recordingId)
+        if let stored, !Self.isStale(stored, row: row) { return decode(recordingId, stored.data) }
+        guard !standalone, let client, await capabilities().trainingRecordings, let row, !row.isDeleted,
               let record = try? row.record(as: LocalTrainingRecording.self)
-        else { return nil }
-        let response: ApiResponse
-        switch await client.get(RecordPaths.recording(trainingId: record.recording.trainingId)) {
-        case let .success(value):
-            response = value
-        case let .failure(failure):
-            log("nagranie: nie pobrano trasy (\(Self.describe(failure)))")
+        else {
+            if stored != nil { log("nagranie: trasa w telefonie jest starsza niż nagranie — nie pobrano nowej") }
             return nil
         }
-        guard let json = response.scaledJSON ?? response.json, let text = json["trackData"]?.stringValue else { return nil }
-        guard let bytes = Data(base64Encoded: text) else {
-            log("nagranie: trasa z programu nie jest poprawnym base64")
+        guard case let .fetched(fetched) = await TrackFetch.fetch(client: client, trainingId: record.recording.trainingId, recordingId: recordingId, log: log) else {
             return nil
         }
-        guard let track = decode(recordingId, bytes) else { return nil }
-        let version = json["version"]?.intValue ?? record.version
-        let format = json["trackFormat"]?.stringValue ?? record.recording.trackFormat
-        try? await store.putTrack(StoredTrack(recordingId: recordingId, version: version, format: format, data: bytes))
+        // Program oddał trasę starszą niż nagranie w telefonie — to nie jest trasa tej wersji.
+        guard row.syncState != .synced || fetched.version >= row.version else {
+            log("nagranie: program oddał trasę starszą niż nagranie")
+            return nil
+        }
+        guard let track = decode(recordingId, fetched.data) else { return nil }
+        // Zapis warunkowy: nie nadpisuje trasy, którą w międzyczasie zapisano nowszą (np. zmiana nagrania w telefonie).
+        _ = try? await store.write { access in
+            guard let current = try access.track(recordingId: recordingId), current.version >= fetched.version else {
+                try access.putTrack(fetched)
+                return true
+            }
+            return false
+        }
         return track
     }
 
@@ -393,14 +414,6 @@ public final class RecordingRepository: Sendable {
         } catch {
             log("nagranie: uszkodzona trasa nagrania \(recordingId)")
             return nil
-        }
-    }
-
-    private static func describe(_ failure: ApiFailure) -> String {
-        switch failure {
-        case .network, .noNetwork, .noUsableAddress: "brak połączenia"
-        case .notFound: "404"
-        default: failure.problem?.status.map(String.init) ?? "błąd"
         }
     }
 

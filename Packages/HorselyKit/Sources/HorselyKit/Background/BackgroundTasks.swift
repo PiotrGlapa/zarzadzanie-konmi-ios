@@ -39,6 +39,8 @@ public enum BackgroundWork {
     public static let backupIdentifier = "pl.glapa.horsely.backup"
     /// Przygotowanie filmów (zmniejszenie do 720p, decyzja A10) — wznawia przerwane, gdy aplikacja nie jest na pierwszym planie.
     public static let videoIdentifier = "pl.glapa.horsely.video"
+    /// Dopobieranie tras nagrań jazd z programu (Task 30, `TrackFetchWorker` Androida) — po odświeżeniu i przy starcie aplikacji.
+    public static let tracksIdentifier = "pl.glapa.horsely.tracks"
     public static let refreshInterval: TimeInterval = 60 * 60
     public static let stampRefreshInterval: TimeInterval = 15 * 60
 
@@ -68,6 +70,7 @@ public final class BackgroundTasks: @unchecked Sendable {
     private let sync: Work
     private let backup: Work?
     private let video: Work?
+    private let tracks: Work?
     private let interval: @Sendable () async -> TimeInterval
 
     /// - Parameters:
@@ -76,13 +79,16 @@ public final class BackgroundTasks: @unchecked Sendable {
     ///   - interval: odstęp następnego odświeżenia (zależny od możliwości programu)
     ///   - backup: kopia automatyczna co tydzień (`pl.glapa.horsely.backup`)
     ///   - video: przygotowanie filmów czekających w kolejce (`pl.glapa.horsely.video`); `true` — nic nie zostało do przygotowania
+    ///   - tracks: dopobieranie tras nagrań (`pl.glapa.horsely.tracks`); `true` — nic nie zostało do pobrania
     public init(
-        refresh: @escaping Work, sync: @escaping Work, backup: Work? = nil, video: Work? = nil, interval: @escaping @Sendable () async -> TimeInterval
+        refresh: @escaping Work, sync: @escaping Work, backup: Work? = nil, video: Work? = nil, tracks: Work? = nil,
+        interval: @escaping @Sendable () async -> TimeInterval
     ) {
         self.refresh = refresh
         self.sync = sync
         self.backup = backup
         self.video = video
+        self.tracks = tracks
         self.interval = interval
     }
 
@@ -102,6 +108,11 @@ public final class BackgroundTasks: @unchecked Sendable {
         if let video {
             BGTaskScheduler.shared.register(forTaskWithIdentifier: BackgroundWork.videoIdentifier, using: nil) { [self] task in
                 handle(task, work: video, reschedule: false)
+            }
+        }
+        if let tracks {
+            BGTaskScheduler.shared.register(forTaskWithIdentifier: BackgroundWork.tracksIdentifier, using: nil) { [self] task in
+                handle(task, work: tracks, reschedule: false)
             }
         }
     }
@@ -153,6 +164,16 @@ public final class BackgroundTasks: @unchecked Sendable {
         let request = BGProcessingTaskRequest(identifier: BackgroundWork.videoIdentifier)
         request.requiresNetworkConnectivity = false
         request.requiresExternalPower = false
+        try? BGTaskScheduler.shared.submit(request)
+    }
+
+    /// Dopobieranie tras nagrań w tle (sieć wymagana; „tylko przez Wi‑Fi” pilnuje `ApiClient`). Zamiast ponowień `WorkManager` Androida
+    /// (8 prób z wydłużanym odstępem) — kolejne zgłoszenie po każdym odświeżeniu i przy starcie aplikacji, dopóki są brakujące trasy.
+    public func scheduleTrackFetch(after delay: TimeInterval = 0) {
+        let request = BGProcessingTaskRequest(identifier: BackgroundWork.tracksIdentifier)
+        request.requiresNetworkConnectivity = true
+        request.requiresExternalPower = false
+        if delay > 0 { request.earliestBeginDate = Date().addingTimeInterval(delay) }
         try? BGTaskScheduler.shared.submit(request)
     }
 

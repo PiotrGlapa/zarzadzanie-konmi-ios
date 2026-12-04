@@ -797,4 +797,62 @@ struct RecordingRepositoryTests {
         #expect(await older.repository.track("r1") == nil)
         #expect(older.program.requests.isEmpty)
     }
+
+    /// Nagranie zmienione w programie (wersja 2, np. przycięte) przyszło z listy bez trasy; w telefonie leży trasa wersji 1.
+    private func seedChangedInTheProgram(_ setup: Setup) async throws {
+        try await seedSyncedRecording(setup)
+        var changed = try sample()
+        changed.id = "r1"
+        changed.trainingId = "t1"
+        changed.version = 2
+        try await setup.store.upsert([try StoredRecord.of(LocalTrainingRecording(recording: changed, horseId: "h1", trainingDate: date), syncState: .synced)])
+    }
+
+    @Test func anOlderRouteIsReplacedByTheRouteOfTheCurrentVersion() async throws {
+        let setup = try makeSetup()
+        try await seedChangedInTheProgram(setup)
+        #expect(await setup.repository.hasTrack("r1") == false, "stara trasa nie liczy się jako obecna")
+        #expect(try await setup.repository.byTraining("t1")?.hasTrack == false)
+        let newer = try ZkTrack.encode(trimmed)
+        setup.program.on("GET", "trainings/t1/recording", .json(200, serverJSON(try sample(), id: "r1", trainingId: "t1", version: 2, trackData: newer.base64EncodedString())))
+
+        let loaded = try #require(await setup.repository.track("r1"))
+
+        #expect(loaded.points.count == trimmed.points.count, "trasa nowej wersji, nie stara")
+        let stored = try #require(try await setup.store.track(recordingId: "r1"))
+        #expect(stored.version == 2)
+        #expect(stored.data == newer)
+        #expect(await setup.repository.hasTrack("r1"))
+    }
+
+    /// Przycięcie i przeliczenie biorą trasę z `track`: gdy aktualnej nie da się pobrać, nie liczą po cichu ze starej (różnica względem
+    /// Androida, SPEC 9.15).
+    @Test func trimAndRecalculationDoNotStartFromAnOlderRouteWhenTheDownloadFails() async throws {
+        let failing = try makeSetup()
+        try await seedChangedInTheProgram(failing)
+        failing.program.on("GET", "trainings/t1/recording", .json(500, #"{"title":"Błąd"}"#))
+        #expect(await failing.repository.track("r1") == nil)
+        #expect(try await failing.store.track(recordingId: "r1")?.version == 1, "stara trasa zostaje do czasu pobrania nowej")
+
+        let offline = try makeSetup(network: .none)
+        try await seedChangedInTheProgram(offline)
+        #expect(await offline.repository.track("r1") == nil)
+
+        let stale = try makeSetup()
+        try await seedChangedInTheProgram(stale)
+        stale.program.on("GET", "trainings/t1/recording", .json(200, serverJSON(try sample(), id: "r1", trainingId: "t1", version: 1, trackData: try ZkTrack.encode(track).base64EncodedString())))
+        #expect(await stale.repository.track("r1") == nil, "program oddał trasę starszą niż nagranie")
+    }
+
+    @Test func aRouteOfARecordingWithAWaitingChangeIsNeverStale() async throws {
+        let setup = try makeSetup()
+        try await seedSyncedRecording(setup)
+        var row = try #require(try await setup.store.get(.trainingRecording, id: "r1"))
+        row.syncState = .pending
+        row.baseVersion = 1
+        try await setup.store.upsert([row])
+
+        #expect(await setup.repository.track("r1") != nil)
+        #expect(setup.program.requests.isEmpty)
+    }
 }

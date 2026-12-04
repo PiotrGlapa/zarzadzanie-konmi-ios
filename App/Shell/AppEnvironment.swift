@@ -145,6 +145,11 @@ final class AppEnvironment {
     let videoProgress: VideoProgress
     /// Planuje zadanie w tle `pl.glapa.horsely.video` (ustawia `HorselyApp` po rejestracji zadań).
     @ObservationIgnored var scheduleVideoPreparation: @MainActor () -> Void = {}
+    /// Dopobieranie tras nagrań jazd z programu (Task 30, `TrackFetchJob` Androida).
+    @ObservationIgnored let trackFetcher: TrackFetcher
+    /// Planuje zadanie w tle `pl.glapa.horsely.tracks` (ustawia `HorselyApp` po rejestracji zadań).
+    @ObservationIgnored var scheduleTrackFetch: @MainActor () -> Void = {}
+    @ObservationIgnored private var trackFetchRunning = false
     /// Blokada aplikacji (zablokowana od startu, gdy włączona).
     let appLock: AppLockState
     /// Jeden stan połączenia dla całej aplikacji (pasek, ikonka, podtytuł „Dane z …”).
@@ -244,6 +249,10 @@ final class AppEnvironment {
             store: store, mode: currentMode, client: client, capabilities: capabilitiesOf, processor: outbox, dates: dates,
             log: { log.log(RideRecordingController.logCategory, $0) }
         )
+        self.trackFetcher = TrackFetcher(
+            store: store, client: client, capabilities: capabilitiesOf, standalone: { settings.workMode != .online },
+            log: { log.log(RideRecordingController.logCategory, $0) }
+        )
         self.resolver = ConflictResolver(store: store, client: client, capabilities: capabilitiesOf)
         self.pairing = PairingService(store: store, client: client, secrets: secretStore, files: files)
         self.reports = ReportRepository(store: store, client: client, mode: currentMode, dates: dates, capabilities: capabilitiesOf)
@@ -336,6 +345,19 @@ final class AppEnvironment {
         let registrar = pushRegistrar
         if launchOptions.forcedPushState == nil { Task { await registrar.reconcile(trigger) } }
         await refresh(force: false)
+        // Przy starcie także wtedy, gdy odświeżenie nie było jeszcze należne (`TrackFetchWorker` Androida przy starcie aplikacji).
+        Task { await fetchTracks() }
+    }
+
+    /// Dopobieranie brakujących albo nieaktualnych tras nagrań (po odświeżeniu i przy starcie): na pierwszym planie od razu, a dopóki
+    /// coś zostaje (limit przebiegu, brak sieci, „tylko przez Wi‑Fi”) — zadanie w tle. Jeden przebieg naraz.
+    func fetchTracks() async {
+        guard workMode == .online, !trackFetchRunning, await trackFetcher.hasWork() else { return }
+        trackFetchRunning = true
+        defer { trackFetchRunning = false }
+        let fetcher = trackFetcher
+        let outcome = await withBackgroundTime(BackgroundWork.tracksIdentifier) { await fetcher.run() }
+        if outcome != .done { scheduleTrackFetch() }
     }
 
     // MARK: Pogoda jazd (Task 25)
@@ -482,6 +504,8 @@ final class AppEnvironment {
         if case let .done(_, _, _, at, _) = outcome {
             connection.dataFrom = at
             rescheduleNotifications()
+            // Nowe albo zmienione nagrania przyszły bez tras — dopobranie w tle tego ekranu.
+            Task { await fetchTracks() }
         }
         await loadPairingInfo()
         // Kolejne odświeżenie ponawia miniatury zdjęć koni, których pobranie się nie udało (FR-008).

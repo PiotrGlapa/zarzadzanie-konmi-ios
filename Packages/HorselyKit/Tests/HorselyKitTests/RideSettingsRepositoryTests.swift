@@ -632,6 +632,11 @@ struct RideSettingsRepositoryTests {
         .json(200, #"{"items":["# + horseJSON(version: 7, profile: profile) + #"],"totalCount":1}"#)
     }
 
+    /// Lista nagrań bez zmian — pobranie przyrostowe z jazdami czyta ją przed odświeżeniem ustawień (Task 30).
+    private func noRecordings() -> FakeProgram.Reply {
+        .json(200, #"{"items":[],"totalCount":0,"deleted":[],"nextUpdatedSince":"2026-11-14T10:39:00Z"}"#)
+    }
+
     private static let inheritedProfile = #"{"gaitStopMaxKmh":null,"gaitWalkMaxKmh":null,"gaitTrotMaxKmh":null,"loadWeightWalk":null,"loadWeightTrot":null,"loadWeightCanter":null,"loadClimbPer10m":null,"loadWarnPercent":null,"heavyRidePoints":null}"#
 
     @Test func aDataStampChangeRefreshesDefaultsAndProfiles() async throws {
@@ -645,6 +650,7 @@ struct RideSettingsRepositoryTests {
             .json(200, defaultsJSON(version: 2) { $0.heavyRidePoints = 90 }), .json(200, defaultsJSON(version: 0))
         )
         setup.program.on("GET", "horses", horsesPage(profile: #"{"loadWarnPercent":20}"#), horsesPage(profile: Self.inheritedProfile))
+        setup.program.on("GET", "training-recordings", noRecordings())
         let service = SyncService(client: setup.client, store: setup.store)
 
         #expect(await service.refresh().succeeded)
@@ -675,6 +681,7 @@ struct RideSettingsRepositoryTests {
         setup.program.on("GET", "export", fullExport(), changesExport(), changesExport(), fullExport())
         setup.program.on("GET", "settings/ride-defaults", .json(200, defaultsJSON(version: 4) { $0.heavyRidePoints = 90 }))
         setup.program.on("GET", "horses", horsesPage(profile: #"{"loadWarnPercent":33}"#), .json(500, #"{"title":"Błąd"}"#))
+        setup.program.on("GET", "training-recordings", noRecordings())
         let service = SyncService(client: setup.client, store: setup.store)
         #expect(await service.refresh().succeeded)
         try await setup.repository.saveDefaults(changed { $0.heavyRidePoints = 70 })

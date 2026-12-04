@@ -31,6 +31,7 @@ struct HorselyApp: App {
         let network = environment.network
         let attachments = environment.attachments
         let weather = environment.weather
+        let trackFetcher = environment.trackFetcher
         background = BackgroundTasks(
             refresh: { _ in
                 await environment.processSharedInbox()
@@ -52,6 +53,8 @@ struct HorselyApp: App {
                     refreshed = await sync.refresh(background: true).succeeded
                 }
                 _ = await forecast
+                // Nagrania pobrane bez tras: osobne zadanie (czas odświeżenia w tle jest krótki).
+                if refreshed, await trackFetcher.hasWork() { await MainActor.run { environment.scheduleTrackFetch() } }
                 return refreshed
             },
             sync: { _ in
@@ -70,11 +73,19 @@ struct HorselyApp: App {
                 let waiting = await attachments.hasPreparingVideos()
                 return !waiting
             },
+            tracks: { _ in
+                // Dopobieranie tras nagrań (Task 30); limit przebiegu albo brak sieci — następne zgłoszenie za 15 min.
+                guard settings.workMode == .online else { return true }
+                let outcome = await trackFetcher.run()
+                if outcome != .done { await MainActor.run { environment.scheduleTrackFetch() } }
+                return outcome == .done
+            },
             interval: { BackgroundWork.refreshInterval(for: await sync.capabilities()) }
         )
         background.register()
         let tasks = background
         environment.scheduleVideoPreparation = { tasks.scheduleVideoPreparation() }
+        environment.scheduleTrackFetch = { tasks.scheduleTrackFetch(after: 15 * 60) }
         // Pogoda czeka na ponowienie: w trybie z serwerem odświeżenie w tle jest już zaplanowane, w samodzielnym — dopiero teraz.
         environment.scheduleWeatherRetry = {
             if environment.workMode != .online { Task { await tasks.scheduleRefresh() } }

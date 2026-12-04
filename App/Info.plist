@@ -100,6 +100,7 @@
 		<string>pl.glapa.horsely.sync</string>
 		<string>pl.glapa.horsely.backup</string>
 		<string>pl.glapa.horsely.video</string>
+		<string>pl.glapa.horsely.tracks</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict/>

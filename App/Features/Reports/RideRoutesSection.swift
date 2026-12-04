@@ -51,8 +51,9 @@ final class RideRoutesModel {
     @ObservationIgnored private var downloadAll = false
     /// Brakujące trasy pobierane automatycznie, ustalone przy pierwszym wczytaniu listy (kolejne `show` nie dobierają następnych).
     @ObservationIgnored private var automatic: Set<String>?
-    /// Wczytane trasy (uproszczone polilinie) według `id` nagrania.
-    @ObservationIgnored private var cache: [String: [[GeoPoint]]] = [:]
+    /// Wczytane trasy (uproszczone polilinie) według trasy raportu — klucz niesie wersję nagrania, więc nagranie zmienione w programie
+    /// (np. przycięte) wczytuje się od nowa, a trasa poprzedniej wersji nie zostaje na mapie.
+    @ObservationIgnored private var cache: [RideRoute: [[GeoPoint]]] = [:]
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var running = false
     /// Numer wczytywania: wyniki przerwanego niczego nie zmieniają.
@@ -65,9 +66,8 @@ final class RideRoutesModel {
     }
 
     convenience init(recordings: RecordingRepository) {
-        // `RecordingRepository.track` czyta trasę z telefonu, a brakującą pobiera z programu, więc limit i „Pobierz pozostałe trasy”
-        // działają. MIEJSCE DLA TASKA 30 (TrackFetcher): pobierać także trasę starszą niż `route.version` (`isLocal` ma wtedy zwracać
-        // `false`) i nie zostawiać w `cache` modelu trasy poprzedniej wersji.
+        // `RecordingRepository.track` czyta aktualną trasę z telefonu, a brakującą albo starszą niż nagranie pobiera z programu
+        // (`hasTrack` nie liczy starej trasy jako obecnej), więc limit i „Pobierz pozostałe trasy” działają także po zmianie nagrania.
         self.init(track: { await recordings.track($0.recordingId) }, isLocal: { await recordings.hasTrack($0.recordingId) })
     }
 
@@ -79,13 +79,13 @@ final class RideRoutesModel {
             downloadAll = false
             automatic = nil
             cancel()
-            let ids = Set(routes.map(\.recordingId))
-            cache = cache.filter { ids.contains($0.key) }
+            let wanted = Set(routes)
+            cache = cache.filter { wanted.contains($0.key) }
             if routes.isEmpty {
                 state = .hidden
                 return
             }
-        } else if running || routes.allSatisfy({ cache[$0.recordingId] != nil }) {
+        } else if running || routes.allSatisfy({ cache[$0] != nil }) {
             return
         }
         load(routes)
@@ -114,7 +114,7 @@ final class RideRoutesModel {
         generation += 1
         let mine = generation
         running = true
-        let pending = routes.filter { cache[$0.recordingId] == nil }
+        let pending = routes.filter { cache[$0] == nil }
         let budget = min(max(Self.maxTotalPoints / routes.count, Self.minRoutePoints), Self.maxRoutePoints)
         let size = Self.concurrency
         let track = track
@@ -161,7 +161,7 @@ final class RideRoutesModel {
         return (attempt, remaining)
     }
 
-    private func store(_ results: [String: [[GeoPoint]]], done: Int, of total: Int, generation mine: Int) -> Bool {
+    private func store(_ results: [RideRoute: [[GeoPoint]]], done: Int, of total: Int, generation mine: Int) -> Bool {
         guard mine == generation else { return false }
         cache.merge(results) { _, new in new }
         if done < total { state = .loading(loaded: done, total: total) }
@@ -172,8 +172,8 @@ final class RideRoutesModel {
         guard mine == generation else { return }
         running = false
         state = .ready(RideRoutesDrawing(
-            lines: routes.flatMap { cache[$0.recordingId] ?? [] },
-            loaded: routes.filter { cache[$0.recordingId] != nil }.count,
+            lines: routes.flatMap { cache[$0] ?? [] },
+            loaded: routes.filter { cache[$0] != nil }.count,
             total: routes.count,
             remaining: remaining
         ))
@@ -181,19 +181,19 @@ final class RideRoutesModel {
 
     /// Porcja tras równolegle, poza wątkiem głównym: odczyt, polilinie i uproszczenie.
     private nonisolated static func simplified(_ routes: [RideRoute], budget: Int, track: @escaping @Sendable (RideRoute) async -> Track?) async
-        -> [String: [[GeoPoint]]]
+        -> [RideRoute: [[GeoPoint]]]
     {
-        await withTaskGroup(of: (String, [[GeoPoint]]?).self) { group in
+        await withTaskGroup(of: (RideRoute, [[GeoPoint]]?).self) { group in
             for route in routes {
                 group.addTask {
-                    guard let loaded = await track(route) else { return (route.recordingId, nil) }
+                    guard let loaded = await track(route) else { return (route, nil) }
                     let lines = RideMapModel(track: loaded, segments: []).polylines
-                    return (route.recordingId, decimatePolylines(lines, maxPoints: budget).map(\.points))
+                    return (route, decimatePolylines(lines, maxPoints: budget).map(\.points))
                 }
             }
-            var results: [String: [[GeoPoint]]] = [:]
-            for await (id, lines) in group {
-                if let lines { results[id] = lines }
+            var results: [RideRoute: [[GeoPoint]]] = [:]
+            for await (route, lines) in group {
+                if let lines { results[route] = lines }
             }
             return results
         }
