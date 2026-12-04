@@ -207,6 +207,7 @@ public final class SyncService: Sendable {
                 let recordingsPoint = ridesRead
                     ? RefreshPlan.nextPoint(header: document.header) ?? RefreshPlan.formatInstant(moment.addingTimeInterval(-RefreshPlan.recordingsFallbackMargin))
                     : nil
+                let needsFull = pulled == .needsFull
                 try await store.writeQuietly { access in
                     try access.setMeta(SyncMetaKey.dataStamp, stamp)
                     try access.setMeta(SyncMetaKey.nextUpdatedSince, point)
@@ -217,7 +218,7 @@ public final class SyncService: Sendable {
                         try access.setMeta(SyncMetaKey.forceFull, nil)
                         try access.setMeta(SyncMetaKey.trainingRecordingsSince, recordingsPoint)
                     }
-                    if pulled == .needsFull { try access.setMeta(SyncMetaKey.forceFull, "true") }
+                    if needsFull { try access.setMeta(SyncMetaKey.forceFull, "true") }
                 }
                 if pulled == .done {
                     // Zmiana samego profilu konia ani ustawień jazd nie wchodzi do zmian od punktu (decyzje A4, D7) — czytane osobno.

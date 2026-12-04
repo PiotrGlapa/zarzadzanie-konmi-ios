@@ -201,7 +201,7 @@ struct RecordingSyncTests {
     // MARK: Lista nagrań (pobranie przyrostowe)
 
     /// Pełne pobranie z nagraniami `r1`…`r3` (treningi `t1`…`t4`) i drugie odświeżenie po zmianie stempla.
-    private func fullThenChanges(_ setup: Setup, pages: FakeProgram.Reply...) async throws {
+    private func fullThenChanges(_ setup: Setup, pages list: FakeProgram.Reply) async throws {
         setup.program.on("GET", "system/info", systemInfo("s1"), systemInfo("s2"))
         setup.program.on("GET", "export", try fullExport(trainings: ["t1", "t2", "t3", "t4"], recordings: [
             (try recording("r1", trainingId: "t1"), try storedTrack("r1", version: 1)),
@@ -211,10 +211,7 @@ struct RecordingSyncTests {
         rideSettingsRoutes(setup)
         #expect(await setup.service.refresh().succeeded)
         #expect(setup.program.requests("GET", "training-recordings").isEmpty, "pełny eksport 1.6 niesie nagrania sam")
-        if let first = pages.first {
-            setup.program.on("GET", "training-recordings", first)
-            for more in pages.dropFirst() { setup.program.on("GET", "training-recordings", more) }
-        }
+        setup.program.on("GET", "training-recordings", list)
         #expect(await setup.service.refresh().succeeded)
     }
 
