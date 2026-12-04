@@ -353,6 +353,11 @@ public final class RecordingRepository: Sendable {
         }
     }
 
+    /// Czy trasa nagrania leży w telefonie (jej wczytanie nie wymaga pobierania z programu) — limit pobierania mapy raportu.
+    public func hasTrack(_ recordingId: String) async -> Bool {
+        (try? await store.track(recordingId: recordingId)) != nil
+    }
+
     /// Punkty trasy nagrania: z magazynu tras; gdy ich brak (nagranie pobrane z programu), a program ma `trainingRecordings` — pobranie
     /// `GET trainings/{id}/recording` i zapis w telefonie. `nil`, gdy trasy nie ma i nie da się jej pobrać (tryb samodzielny, brak sieci,
     /// uszkodzona trasa).

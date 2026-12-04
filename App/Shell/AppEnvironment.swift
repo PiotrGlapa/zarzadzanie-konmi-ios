@@ -246,7 +246,7 @@ final class AppEnvironment {
         )
         self.resolver = ConflictResolver(store: store, client: client, capabilities: capabilitiesOf)
         self.pairing = PairingService(store: store, client: client, secrets: secretStore, files: files)
-        self.reports = ReportRepository(store: store, client: client, mode: currentMode, dates: dates)
+        self.reports = ReportRepository(store: store, client: client, mode: currentMode, dates: dates, capabilities: capabilitiesOf)
         self.notifications = NotificationScheduler(store: store)
         self.trash = TrashRepository(store: store, entries: entries, files: files, dates: dates)
         self.backup = BackupService(

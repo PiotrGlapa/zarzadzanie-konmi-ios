@@ -401,6 +401,24 @@ public final class ApiClient: Sendable {
     }
 }
 
+// MARK: Raport „Analiza jazd” ([K] 8)
+
+extension ApiClient {
+    /// `reports/ride-analysis` z filtrami (puste nie idą do programu); `csv` — wariant `format=csv` ([K] 8.3).
+    public static func rideAnalysisPath(_ query: RideAnalysisQuery, csv: Bool = false) -> String {
+        "reports/ride-analysis" + ReportRepository.queryString([
+            ("horseId", query.horseId), ("riderId", query.riderId), ("from", query.from?.description), ("to", query.to?.description),
+            ("trainingTypeId", query.trainingTypeId), ("format", csv ? "csv" : nil),
+        ])
+    }
+
+    /// Raport w wariancie CSV prosto z programu: sekcja „Miesiące”, UTF‑8 z BOM, `;`, CRLF — surowe bajty pliku (jak `rideAnalysisCsv`
+    /// Androida; eksport z ekranu powstaje w telefonie z tych samych liczb).
+    public func rideAnalysisCsv(_ query: RideAnalysisQuery) async -> Result<Data, ApiFailure> {
+        await get(Self.rideAnalysisPath(query, csv: true)).map(\.body)
+    }
+}
+
 /// Pamięć udanych prób połączenia (sonda TCP).
 actor ProbeMemory {
     private var stamps: [String: Date] = [:]
