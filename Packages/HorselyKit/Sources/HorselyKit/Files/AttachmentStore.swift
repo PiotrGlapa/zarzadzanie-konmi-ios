@@ -147,14 +147,19 @@ public final class AttachmentStore: Sendable {
     public let importDirectory: URL
     /// Katalog plików operacji `CreateAttachment` — nigdy nie czyszczony przez LRU, plik znika po wysłaniu.
     public let outboxDirectory: URL
+    /// `ride-media/kept/`: tu trafia źródło filmu z kolejki, którego nie da się przygotować (odrzucony albo nieudany) — film z jazdy jest
+    /// w `Outbox/` jedyną kopią, więc nie może zniknąć. `nil` — źródło jest usuwane (jak w Androidzie `VideoPrepareWorker`).
+    private let keptDirectory: URL?
 
+    /// - Parameter keptDirectory: katalog zachowanych plików (`ride-media/kept/`) dla filmów, których nie da się przygotować
     public init(
         store: RecordStore, files: LocalFileStore, client: ApiClient?, mode: @escaping @Sendable () -> WorkMode,
         settings: @escaping @Sendable () -> AttachmentSettings, dates: any DateProvider = SystemDateProvider(), videos: VideoPreparation? = nil,
-        videoProgress: @escaping @Sendable (String, Int?) -> Void = { _, _ in }
+        videoProgress: @escaping @Sendable (String, Int?) -> Void = { _, _ in }, keptDirectory: URL? = nil
     ) {
         self.videos = videos
         self.videoProgress = videoProgress
+        self.keptDirectory = keptDirectory
         self.store = store
         self.files = files
         self.client = client
@@ -524,7 +529,7 @@ public final class AttachmentStore: Sendable {
             ) { progress(attachmentId, $0) }
             switch result {
             case let .rejected(message):
-                try? FileManager.default.removeItem(at: source)
+                setAside(source)
                 await rejectPreparation(operationId, file, message)
                 return false
             case let .ready(ready):
@@ -566,10 +571,21 @@ public final class AttachmentStore: Sendable {
             for name in ["\(stem)-720p.mp4", "\(stem)-720p-miniatura.jpg", "\(stem)-miniatura.jpg"] {
                 try? FileManager.default.removeItem(at: source.deletingLastPathComponent().appendingPathComponent(name))
             }
-            try? FileManager.default.removeItem(at: source)
+            setAside(source)
             await rejectPreparation(operationId, file, Self.preparationFailed)
             return false
         }
+    }
+
+    /// Źródło filmu, którego nie da się przygotować, znika z katalogu operacji (więc „Wyślij ponownie” nie wypuści nieprzygotowanego
+    /// filmu), ale nie ginie: przenosimy je do `kept/` (film z jazdy to jedyna kopia — fala poprawek C2). Bez katalogu `kept` — usunięcie
+    /// jak dotąd. Gdy przeniesienie się nie uda, plik zostaje na miejscu: zostawiony plik jest lepszy niż utracony film.
+    private func setAside(_ source: URL) {
+        guard let keptDirectory else {
+            try? FileManager.default.removeItem(at: source)
+            return
+        }
+        _ = try? RideMediaKeeper.move(source, into: keptDirectory)
     }
 
     private struct HeldVideo: Sendable {

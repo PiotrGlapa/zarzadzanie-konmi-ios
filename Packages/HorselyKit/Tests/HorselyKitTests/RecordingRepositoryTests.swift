@@ -747,6 +747,54 @@ struct RecordingRepositoryTests {
         #expect(try await operations(setup).isEmpty)
     }
 
+    /// Fala poprawek C1: edycja treningu, którego `CreateTraining` czeka w kolejce (z nagraniem zależnym od tej operacji), zlewa się
+    /// z utworzeniem. „Cofnij” skasowałoby całą operację utworzenia — trening zniknąłby przy pełnym pobraniu, a nagranie wisiałoby
+    /// w kolejce na zawsze — więc zapis nie oferuje cofnięcia, a próba niczego nie rusza.
+    @Test func undoOfAnEditMergedIntoAQueuedCreateIsRefusedAndKeepsTheTrainingAndRecording() async throws {
+        let setup = try makeSetup()
+        try await seedTraining(setup)
+        try await seedQueuedTraining(setup)
+        let recordingId = try await setup.repository.create(trainingId: "t-local", recording: try sample(), track: track)
+        let before = try await operations(setup)
+        #expect(before.count == 2, "utworzenie treningu i nagranie zależne od niego: \(before.map(\.kind))")
+        let entries = EntryRepository(store: setup.store, dates: FixedDateProvider(today: LocalDate(year: 2026, month: 9, day: 28)!), mode: { .online })
+        let input = trainingInput(minutes: 45)
+
+        let edited = try #require(try await entries.perform { $0.updateTraining(id: "t-local", input, expectedVersion: 1) }.saved)
+
+        #expect(!edited.undo.isAvailable, "zmiana zlana z czekającym utworzeniem — bez „Cofnij”")
+        #expect(try await entries.undo(edited.undo) == false)
+        let after = try await operations(setup)
+        #expect(Set(after.map(\.id)) == Set(before.map(\.id)), "operacje utworzenia i nagrania zostają w kolejce")
+        let create = try #require(after.first { $0.id == "op-t" })
+        #expect(create.state == .pending)
+        #expect(create.payload.containsString("type-1"))
+        let training = try #require(try await setup.store.get(.training, id: "t-local"))
+        #expect(training.syncState == .pending)
+        #expect(try training.record(as: LocalTraining.self)?.durationMinutes == 45, "trening zostaje z edycją")
+        #expect(try await setup.store.get(.trainingRecording, id: recordingId) != nil)
+        #expect(try await setup.store.track(recordingId: recordingId) != nil)
+    }
+
+    /// Fala poprawek I1: „Cofnij” po tym, jak operacja zdążyła wyjść i zniknąć z kolejki — odmowa bez zmiany danych (Android `WriteFlow.kt`).
+    @Test func undoIsRefusedWhenTheOperationIsNoLongerQueued() async throws {
+        let setup = try makeSetup()
+        try await seedTraining(setup)
+        let entries = EntryRepository(store: setup.store, dates: FixedDateProvider(today: LocalDate(year: 2026, month: 9, day: 28)!), mode: { .online })
+        let input = trainingInput(minutes: 30)
+        let created = try #require(try await entries.perform { $0.createTraining(input) }.saved)
+        let id = try #require(created.record?.id)
+        #expect(created.undo.isAvailable)
+        // Wysłana i wyczyszczona z kolejki (`purgeSent`).
+        let queued = try #require(created.operationIds.first)
+        try await setup.store.writeQuietly { access in
+            _ = try access.deleteOperation(queued, allowed: Set(OutboxState.allCases))
+        }
+
+        #expect(try await entries.undo(created.undo) == false)
+        #expect(try await setup.store.get(.training, id: id) != nil, "trening zostaje w telefonie")
+    }
+
     @Test func onlineDeleteOfATrainingLeavesARecordingAlreadyInFlight() async throws {
         let setup = try makeSetup()
         try await seedTraining(setup)

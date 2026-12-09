@@ -211,10 +211,10 @@ public struct PairingService: Sendable {
     }
 
     /// „Rozłącz”: usunięcie klucza, pamięci, kolejki, konfliktów i adresów (przypomnienie o unieważnieniu klucza pokazuje ekran).
-    /// Przy niezapisanej jeździe rzuca `RideBlockedError` przed jakąkolwiek zmianą.
+    /// Przy niezapisanej jeździe rzuca `RideBlockedError` przed jakąkolwiek zmianą. Klucz znika dopiero po udanej transakcji (jak
+    /// w `switchToStandalone`): nieudane czyszczenie zostawia tryb online z kluczem, więc „Dane i tryb zostały bez zmian” jest prawdą.
     public func disconnect() async throws {
         try await rideGuard.check(.disconnect)
-        try? secrets.delete()
         let attachmentIds: [String] = try await store.write { access in
             let ids = try access.query(.attachment, includeDeleted: true).map(\.id)
             try access.clear()
@@ -225,6 +225,7 @@ public struct PairingService: Sendable {
             try access.clearSyncState()
             return ids
         }
+        try? secrets.delete()
         if let files { for id in attachmentIds { files.delete(attachmentId: id) } }
     }
 

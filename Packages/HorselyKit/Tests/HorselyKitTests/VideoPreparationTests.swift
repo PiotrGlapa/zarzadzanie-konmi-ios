@@ -60,7 +60,7 @@ struct VideoPreparationTests {
         let make: @Sendable () -> AttachmentStore
     }
 
-    private func makeSetup(mode: WorkMode = .online, shortSide: Int = 2160, fails: Bool = false, behaviour: Behaviour? = nil) throws -> Setup {
+    private func makeSetup(mode: WorkMode = .online, shortSide: Int = 2160, fails: Bool = false, behaviour: Behaviour? = nil, kept: URL? = nil) throws -> Setup {
         let store = RecordStore(database: try AppDatabase.inMemory())
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("horsely-video-\(UUID().uuidString)", isDirectory: true)
         let files = try LocalFileStore(root: root.appendingPathComponent("Files", isDirectory: true))
@@ -74,7 +74,7 @@ struct VideoPreparationTests {
         let make: @Sendable () -> AttachmentStore = {
             AttachmentStore(
                 store: store, files: files, client: client, mode: { mode }, settings: { AttachmentSettings() }, videos: videos,
-                videoProgress: { _, percent in progress.append(percent) }
+                videoProgress: { _, percent in progress.append(percent) }, keptDirectory: kept
             )
         }
         return Setup(store: store, files: files, processor: processor, attachments: make(), transcoder: transcoder, progress: progress, make: make)
@@ -229,6 +229,29 @@ struct VideoPreparationTests {
         #expect(!FileManager.default.fileExists(atPath: held.path), "źródło usunięte")
         let leftovers = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
         #expect(!leftovers.contains { $0.hasSuffix("-miniatura.jpg") || $0.hasSuffix("-720p.mp4") }, "wyniki przygotowania usunięte: \(leftovers)")
+        #expect(try await setup.store.queueSnapshot().preparing.isEmpty)
+    }
+
+    /// Fala poprawek C2 (Task 9 M5): film, którego nie da się przygotować (odrzucony albo nieudany), znika z kolejki, ale nie z telefonu —
+    /// trafia do `ride-media/kept/` (film z jazdy jest w `Outbox/` jedyną kopią). Komunikat i stan „Wymaga poprawy” bez zmian.
+    @Test(arguments: [false, true])
+    func aVideoThatCannotBePreparedIsKeptInsteadOfDeleted(unexpected: Bool) async throws {
+        let kept = FileManager.default.temporaryDirectory.appendingPathComponent("horsely-kept-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: kept) }
+        let setup = try makeSetup(fails: !unexpected, behaviour: unexpected ? .writesNothing : nil, kept: kept)
+        try await setup.attachments.add(AttachmentOwner(type: .note, id: "n1", horseId: "h1"), [try video(setup)])
+        let (_, held) = try await attachmentOperation(setup)
+        let original = try Data(contentsOf: URL(fileURLWithPath: held.path))
+
+        #expect(await setup.attachments.resumePreparation() == 0)
+
+        let (operation, _) = try await attachmentOperation(setup)
+        #expect(operation.state == .needsFix)
+        #expect(operation.problem?.firstMessage == (unexpected ? AttachmentStore.preparationFailed : VideoPreparation.transcodeFailed))
+        #expect(!FileManager.default.fileExists(atPath: held.path), "nieprzygotowany film nie wyjdzie po „Wyślij ponownie”")
+        let names = try FileManager.default.contentsOfDirectory(atPath: kept.path)
+        #expect(names == ["jazda.mov"], "film zachowany w kept/: \(names)")
+        #expect(try Data(contentsOf: kept.appendingPathComponent("jazda.mov")) == original, "ten sam plik, nie kopia częściowa")
         #expect(try await setup.store.queueSnapshot().preparing.isEmpty)
     }
 

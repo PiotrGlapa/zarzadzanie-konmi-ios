@@ -307,6 +307,21 @@ struct ModeSwitchRideTests {
         #expect(try setup.secrets.read() == nil)
     }
 
+    /// Fala poprawek (B/C, „Rozłącz”): nieudane czyszczenie danych nie zabiera klucza — komunikat `work_mode_failed` („Dane i tryb
+    /// zostały bez zmian”) mówi prawdę; klucz znika dopiero po zatwierdzonej transakcji.
+    @Test func aFailedDisconnectKeepsTheKeyAndTheData() async throws {
+        let setup = try makeSetup()
+        try await rideData(setup, state: .synced)
+        try await setup.store.writeQuietly { access in
+            try access.db.execute(sql: "CREATE TEMP TRIGGER test_disconnect_fails BEFORE DELETE ON local_record BEGIN SELECT RAISE(ABORT, 'test'); END")
+        }
+
+        await #expect(throws: (any Error).self) { try await setup.pairing.disconnect() }
+
+        #expect(try setup.secrets.read() == "hk_stary", "klucz zostaje po nieudanym „Rozłącz”")
+        #expect(try await setup.store.count(.trainingRecording) == 2, "dane bez zmian")
+    }
+
     /// Runda poprawek 1 (I1): parowanie, które zastępuje dane telefonu (także wznowienie przerwanej zmiany trybu), przy jeździe zakończonej,
     /// a niezapisanej daje błąd, z którego kreator buduje okno „Nie można teraz zmienić trybu” z komunikatem „Zapisz lub odrzuć nagraną jazdę,
     /// zanim zmienisz tryb pracy.” (Android `WorkModeScreen`); zwykłe ponowne parowanie (bez zastępowania danych) nie jest blokowane.

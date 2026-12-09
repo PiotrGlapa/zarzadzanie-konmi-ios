@@ -144,8 +144,10 @@ enum OnlineWrites {
         case let .merge(merged):
             if try access.updateOperation(merged.id, expected: OutboxState.editable, { _ in merged }) != nil {
                 applied.operationIds.append(merged.id)
-                // Usunięcie nadpisało czekającą zmianę — cofnięcie zostawiłoby wiersz bez operacji, więc bez „Cofnij”.
-                if merged.kind == .deleteRecord { applied.undoable = false }
+                // Zmiana zlana z czekającą operacją (np. edycja treningu, którego `CreateTraining` jeszcze czeka, albo usunięcie, które ją
+                // nadpisało): cofnięcie skasowałoby CAŁĄ operację — razem z wcześniejszą zmianą, a przy utworzeniu z treningiem, którego
+                // nagranie i filmy z jazdy od niej zależą. Stanu operacji sprzed scalenia nie trzymamy, więc bez „Cofnij” (fala poprawek C1).
+                applied.undoable = false
             } else {
                 try access.enqueue(operation)
                 applied.operationIds.append(operation.id)

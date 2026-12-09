@@ -188,7 +188,7 @@ struct ReminderDetailView: View {
             banner = BannerMessage(text: tr("reminder_already_handled"), undo: nil)
             return
         }
-        banner = BannerMessage(text: message) { Task { try? await environment.entries.undo(saved.undo) } }
+        banner = BannerMessage(text: message, saved: saved, entries: environment.entries)
         await load()
     }
 }

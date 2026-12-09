@@ -271,7 +271,9 @@ final class AppEnvironment {
         self.videoProgress = videoProgress
         self.attachments = AttachmentStore(
             store: store, files: files, client: client, mode: currentMode, settings: { AttachmentSettings(settings) }, dates: dates, videos: VideoPreparation(),
-            videoProgress: { id, percent in Task { @MainActor in videoProgress.set(attachmentId: id, percent: percent) } }
+            videoProgress: { id, percent in Task { @MainActor in videoProgress.set(attachmentId: id, percent: percent) } },
+            // Film z kolejki, którego nie da się przygotować, nie ginie (film z jazdy jest w `Outbox/` jedyną kopią).
+            keptDirectory: rideMedia.root.appendingPathComponent(RideMediaKeeper.keptDirectoryName, isDirectory: true)
         )
         horseDirectory.useThumbnailSource(attachments)
         // Zapis jazdy jako treningu (Task 21): kopie plików z jazdy trafiają do załączników, a przygotowanie filmów rusza dopiero po
@@ -637,6 +639,18 @@ final class AppEnvironment {
             log: { log.log(RideRecordingController.logCategory, $0) }
         )
         await janitor.sweep()
+    }
+
+    /// Zachowanie plików odrzucanej jazdy: galeria („Tylko dodawanie”), a bez zgody — `ride-media/kept/`. Wspólne dla „Anuluj” na ekranie
+    /// zakończenia i „Odrzuć” z pytania o niezakończoną jazdę (Android `RideRecoveryDialog.discardSession`).
+    func rideMediaKeeper() -> RideMediaKeeper {
+        let log = self.log
+        let media = rideMedia
+        return RideMediaKeeper(
+            gallery: PhotoLibraryRideGallery(), mediaURL: { media.url(for: $0) },
+            keptDirectory: media.root.appendingPathComponent(RideMediaKeeper.keptDirectoryName, isDirectory: true),
+            log: { log.log(RideRecordingController.logCategory, $0) }
+        )
     }
 
     /// Niezakończona jazda z sklepu sesji (pasek NAG-01); uruchamia ją `RootView`.

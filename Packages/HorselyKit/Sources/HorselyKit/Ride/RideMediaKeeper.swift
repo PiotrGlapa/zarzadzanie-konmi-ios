@@ -69,6 +69,15 @@ public struct RideMediaKeeper: Sendable {
         return target
     }
 
+    /// Przeniesienie pliku do `directory` (`kept`; bez nadpisywania) — film z kolejki, którego nie da się przygotować do wysłania, a który
+    /// bywa jedyną kopią (`AttachmentStore.prepareHeldVideo`).
+    static func move(_ url: URL, into directory: URL) throws -> URL {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let target = uniqueTarget(for: url, in: directory)
+        try FileManager.default.moveItem(at: url, to: target)
+        return target
+    }
+
     /// Plik o tej nazwie w `kept` (np. z innej jazdy albo z przerwanego wcześniej odrzucenia) nigdy nie jest nadpisywany.
     private static func uniqueTarget(for url: URL, in directory: URL) -> URL {
         let target = directory.appendingPathComponent(url.lastPathComponent, isDirectory: false)

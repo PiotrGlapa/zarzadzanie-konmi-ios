@@ -156,7 +156,7 @@ struct CompetitionDetailView: View {
             EntryFormView(model: model) { saved, _ in
                 Task {
                     let text = await environment.messageAfterSave(saved, edited: true)
-                    environment.router.banner = BannerMessage(text: text) { Task { try? await environment.entries.undo(saved.undo) } }
+                    environment.router.banner = BannerMessage(text: text, saved: saved, entries: environment.entries)
                 }
             }
             .environment(environment)

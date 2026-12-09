@@ -142,13 +142,14 @@ public final class EntryRepository: Sendable {
     }
 
     /// Cofnięcie ostatniego zapisu („Cofnij” w komunikacie „Zapisano”).
-    /// `false` — w trybie online wysyłka już się zaczęła albo usunięcie wycofało operacje (`EntryUndo.isAvailable`) i cofnięcie jest niedostępne.
+    /// `false` — w trybie online wysyłka już się zaczęła, operacji nie ma już w kolejce (wysłana i usunięta) albo zapis nie oferuje
+    /// cofnięcia (`EntryUndo.isAvailable`); wtedy nic się nie zmienia (Android `WriteFlow.kt`: `outbox.get(id) ?: return false`).
     @discardableResult
     public func undo(_ undo: EntryUndo) async throws -> Bool {
         guard undo.isAvailable else { return false }
         return try await store.write { access in
             for id in undo.operationIds {
-                if let operation = try access.operation(id), operation.state != .pending { return false }
+                guard let operation = try access.operation(id), operation.state == .pending else { return false }
             }
             try Self.revert(undo, access: access)
             return true
