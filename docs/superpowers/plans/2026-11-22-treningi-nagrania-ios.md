@@ -479,7 +479,7 @@
 **Files:**
 - Modify: `project.yml` (`MARKETING_VERSION: "3.0.0"`), `App/PrivacyInfo.xcprivacy` (precyzyjna lokalizacja: funkcjonalność aplikacji, bez śledzenia), `CHANGELOG.md` (sekcja 3.0.0 na wzór Androida 3.0.0–3.0.2, z „Prywatność”, „Wymaga”, „Znane ograniczenia”; zmiana push „czekam na zgodę” z `a355b44`), `README.md`, test pakietu z oczekiwaną wersją (`3.0.0`)
 
-- [ ] **Step 1:** Zmiany dokumentów i wersji; push → CI na gałęzi zielone.
+- [x] **Step 1:** Zmiany dokumentów i wersji; push → CI na gałęzi zielone.
 - [ ] **Step 2:** PR do `main` i scalenie po zielonym CI na `main` (zgoda właściciela).
 - [ ] **Step 3:** Tag `v3.0.0` → przebieg `Release`; podaj wersję, numer kompilacji i wynik wysyłki (link `gh run view`). Brak sekretów podpisu / klucza ASC → powiedz wprost. Przypomnij właścicielowi o etykietach prywatności w App Store Connect.
 - [ ] **Step 4:** Zaktualizuj pamięć `testflight-last-build.md` (wersja, numer, data, przypomnienie po 80 dniach).
