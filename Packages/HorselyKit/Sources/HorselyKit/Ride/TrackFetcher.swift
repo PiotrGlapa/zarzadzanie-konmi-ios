@@ -16,12 +16,15 @@ public enum TrackFetchResult: Sendable, Equatable {
 /// Pobranie trasy nagrania `GET trainings/{trainingId}/recording` i kontrola, zanim trafi do magazynu tras (`TrackFetch.kt`). Wspólne
 /// dla ekranu, który potrzebuje trasy od razu (mapa, raport, przycięcie), i dla dopobierania w tle.
 ///
-/// Żądanie idzie jako pobranie pliku (`forFile`): przy ustawieniu „tylko przez Wi‑Fi” w sieci z limitem adresy spoza sieci domowej
-/// są pomijane (jak `BulkGateway` Androida) — wynik `failed`, ponowienie później.
+/// `forFile: true` — dopobieranie w tle (`TrackFetcher`): przy ustawieniu „tylko przez Wi‑Fi” w sieci z limitem adresy spoza sieci
+/// domowej są pomijane (jak `BulkGateway` Androida) — wynik `failed`, ponowienie później. `false` — ekran (mapa, przycięcie, GPX,
+/// „Mapa tras”): zwykłe żądanie bez tej reguły, jak zwykła brama Androida.
 public enum TrackFetch {
-    public static func fetch(client: ApiClient, trainingId: String, recordingId: String, log: @Sendable (String) -> Void = { _ in }) async -> TrackFetchResult {
+    public static func fetch(
+        client: ApiClient, trainingId: String, recordingId: String, forFile: Bool, log: @Sendable (String) -> Void = { _ in }
+    ) async -> TrackFetchResult {
         let response: ApiResponse
-        switch await client.execute(ApiRequest(.get, RecordPaths.recording(trainingId: trainingId), forFile: true)) {
+        switch await client.execute(ApiRequest(.get, RecordPaths.recording(trainingId: trainingId), forFile: forFile)) {
         case let .success(value):
             response = value
         case .failure(.notFound), .failure(.conflict):
@@ -150,7 +153,7 @@ public final class TrackFetcher: Sendable {
             if Task.isCancelled { return .retry }
             if attempts >= maxPerRun { return .more }
             attempts += 1
-            switch await TrackFetch.fetch(client: client, trainingId: item.trainingId, recordingId: item.recordingId, log: log) {
+            switch await TrackFetch.fetch(client: client, trainingId: item.trainingId, recordingId: item.recordingId, forFile: true, log: log) {
             case let .fetched(track):
                 if await TrackFetch.save(track, store: store) { saved += 1 }
             case .gone, .unreadable:

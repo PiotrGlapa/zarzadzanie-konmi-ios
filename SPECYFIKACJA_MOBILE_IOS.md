@@ -2065,7 +2065,9 @@ Pełny eksport 1.6 z trasami, lista nagrań `GET training-recordings?updatedSinc
 w razie braku chwila odczytu − 5 min, `deleted[]`: kosz albo trwałe usunięcie), odświeżanie ustawień jazd tylko po udanej liście,
 serwer 2.x bez kolekcji jazd (pełne pobranie nie usuwa nagrań, tras, profili ani ustawień) oraz dopobieranie tras nagrań `Synced`
 bez trasy albo ze starszą trasą (najnowsze jazdy pierwsze, najwyżej 300 na przebieg, przerwanie po awarii sieci, 404/409 i trasa
-ucięta pomijane, „tylko przez Wi‑Fi” jak pobieranie plików) jak w Androidzie 3.0.2; różnice:
+ucięta pomijane) jak w Androidzie 3.0.2. „Tylko przez Wi‑Fi” dotyczy wyłącznie dopobierania tras w tle (jak pobieranie plików);
+trasa potrzebna od razu na ekranie (mapa, przycięcie, przeliczenie, GPX, „Mapa tras”) jest pobierana zwykłym żądaniem, także
+w sieci komórkowej — jak w Androidzie. Różnice:
 
 - **Stara trasa nie jest używana.** Gdy trasa w telefonie jest starsza niż zsynchronizowane nagranie (nagranie zmienione
   w programie), mapa, przycięcie, przeliczenie, GPX, pogoda i „Mapa tras” pobierają trasę bieżącej wersji; gdy pobranie się nie uda,

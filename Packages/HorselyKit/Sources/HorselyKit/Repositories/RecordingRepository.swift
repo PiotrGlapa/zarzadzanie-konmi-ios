@@ -388,7 +388,7 @@ public final class RecordingRepository: Sendable {
             if stored != nil { log("nagranie: trasa w telefonie jest starsza niż nagranie — nie pobrano nowej") }
             return nil
         }
-        guard case let .fetched(fetched) = await TrackFetch.fetch(client: client, trainingId: record.recording.trainingId, recordingId: recordingId, log: log) else {
+        guard case let .fetched(fetched) = await TrackFetch.fetch(client: client, trainingId: record.recording.trainingId, recordingId: recordingId, forFile: false, log: log) else {
             return nil
         }
         // Program oddał trasę starszą niż nagranie w telefonie — to nie jest trasa tej wersji.

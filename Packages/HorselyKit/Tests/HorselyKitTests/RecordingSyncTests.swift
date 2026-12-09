@@ -181,11 +181,23 @@ struct RecordingSyncTests {
             try StoredRecord.of(local(try recording("r1", trainingId: "t1")), syncState: .synced),
             try StoredRecord.of(LocalHorseRideProfile(horseId: "h1", profile: RideProfile(loadWarnPercent: 22), createdAt: stamp, updatedAt: stamp, version: 1), syncState: .synced),
             try StoredRecord.of(LocalRideDefaults(defaults: RideDefaults.builtIn, createdAt: stamp, updatedAt: stamp), syncState: .synced),
+            try StoredRecord.of(training("t2"), syncState: .synced), try StoredRecord.of(training("t3"), syncState: .synced),
+            // Nagranie czekające w kolejce na aktualizację programu (A6) i nagranie z trybu samodzielnego.
+            try StoredRecord.of(local(try recording("r2", trainingId: "t2", version: 0)), syncState: .pending),
+            try StoredRecord.of(local(try recording("r3", trainingId: "t3")), syncState: .local),
         ])
         try await setup.store.putTrack(try storedTrack("r1", version: 1))
+        try await setup.store.putTrack(try storedTrack("r2", version: 0))
+        try await setup.store.putTrack(try storedTrack("r3", version: 1))
+        let waiting = OutboxOperation(
+            id: "op-r2", kind: .putRecording, localRef: "r2", payload: .object(["trainingId": .string("t2")]), summary: "Nagranie jazdy",
+            createdAt: Self.now, updatedAt: Self.now, recordType: .trainingRecording, recordId: "r2"
+        )
+        try await setup.store.writeQuietly { try $0.enqueue(waiting) }
+        let queued = try await setup.store.read { try $0.operations() }
         setup.program.on("GET", "system/info", systemInfo("s1", recordings: false))
         let header = ExportHeader(schemaVersion: "1.5", exportedAt: "2026-11-14T10:30:00Z", appVersion: "2.0.0")
-        let document = ExportDocument(header: header, records: [ExportedRecord(record: horse(), dateKey: nil), ExportedRecord(record: training("t1"), dateKey: date)])
+        let document = ExportDocument(header: header, records: [horse()].map { ExportedRecord(record: $0, dateKey: nil) } + ["t1", "t2", "t3"].map { ExportedRecord(record: training($0), dateKey: date) })
         setup.program.on("GET", "export", .json(200, String(decoding: try document.toJSON(), as: UTF8.self)))
 
         #expect(await setup.service.refresh().succeeded)
@@ -194,6 +206,12 @@ struct RecordingSyncTests {
         #expect(try await setup.store.track(recordingId: "r1") != nil)
         #expect(try await setup.store.get(.horseRideProfile, id: "h1") != nil)
         #expect(try await setup.store.get(.rideDefaults, id: LocalRideDefaults.ID) != nil)
+        #expect(try await setup.store.get(.trainingRecording, id: "r2")?.syncState == .pending)
+        #expect(try await setup.store.track(recordingId: "r2") != nil)
+        #expect(try await setup.store.get(.trainingRecording, id: "r3")?.syncState == .local)
+        #expect(try await setup.store.track(recordingId: "r3") != nil)
+        #expect(try await setup.store.read { try $0.operations() } == queued, "operacja nietknięta — czeka na aktualizację programu")
+        #expect(setup.program.requests.allSatisfy { $0.method == "GET" }, "nic nie wyszło do programu")
         #expect(try await setup.store.meta(SyncMetaKey.trainingRecordingsSince) == nil, "bez jazd w eksporcie — bez punktu listy")
         #expect(setup.program.requests("GET", "training-recordings").isEmpty)
     }
@@ -367,6 +385,42 @@ struct RecordingSyncTests {
         _ = await TrackFetcher(store: setup.store, client: setup.client, capabilities: { Self.full }).run()
 
         #expect(try await setup.store.track(recordingId: "r2")?.data == Data([1]), "trasa tej samej wersji nie nadpisuje")
+
+        // Ściśle starsza wersja niż trasa w telefonie — też bez zapisu.
+        let older = StoredTrack(recordingId: "r2", version: 0, format: ZkTrack.format, data: try ZkTrack.encode(track))
+        #expect(await TrackFetch.save(older, store: setup.store) == false)
+        #expect(try await setup.store.track(recordingId: "r2")?.data == Data([1]))
+        #expect(try await setup.store.track(recordingId: "r2")?.version == 1)
+    }
+
+    @Test func aRecordingTheProgramRefusesWith409IsSkipped() async throws {
+        let setup = try makeSetup()
+        try await seedForFetching(setup)
+        setup.program.on("GET", "trainings/t2/recording", .json(409, #"{"title":"Usunięte","status":409}"#))
+        setup.program.on("GET", "trainings/t1/recording", recordingReply(try recording("r1", trainingId: "t1"), track: try ZkTrack.encode(track)))
+
+        #expect(await TrackFetcher(store: setup.store, client: setup.client, capabilities: { Self.full }).run() == .done)
+
+        #expect(try await setup.store.track(recordingId: "r2")?.data == Data([1]), "409 — nic do zapisania, przebieg idzie dalej")
+        #expect(try await setup.store.track(recordingId: "r1")?.version == 1)
+    }
+
+    /// „Tylko przez Wi‑Fi” dotyczy dopobierania w tle; ekran (mapa, przycięcie, GPX) pobiera trasę zwykłym żądaniem — jak Android.
+    @Test func theScreenDownloadsARouteOnCellularWithWifiOnlyButTheBackgroundFetchDoesNot() async throws {
+        let program = FakeProgram()
+        let store = RecordStore(database: try AppDatabase.inMemory())
+        let (cellular, _) = program.client(addresses: [program.address(remote: true)], capabilities: Self.full, network: .cellular)
+        let setup = Setup(store: store, program: program, client: cellular, service: SyncService(client: cellular, store: store), removed: Removed())
+        try await seedForFetching(setup)
+        program.on("GET", "trainings/t1/recording", recordingReply(try recording("r1", trainingId: "t1"), track: try ZkTrack.encode(track)))
+
+        #expect(await TrackFetcher(store: store, client: cellular, capabilities: { Self.full }).run() == .retry)
+        #expect(program.requests.isEmpty)
+
+        let repository = RecordingRepository(store: store, mode: { .online }, client: cellular, capabilities: { Self.full })
+        #expect(await repository.track("r1") != nil)
+        #expect(program.requests("GET", "trainings/t1/recording").count == 1)
+        #expect(try await store.track(recordingId: "r1")?.version == 1)
     }
 
     @Test func trackFetcherDoesNothingWithoutTheCapabilityInStandaloneModeOrWithWifiOnlyOnCellular() async throws {
