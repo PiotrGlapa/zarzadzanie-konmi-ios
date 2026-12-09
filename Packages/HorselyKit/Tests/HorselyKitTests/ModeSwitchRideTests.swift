@@ -77,7 +77,11 @@ struct ModeSwitchRideTests {
             rows += [try StoredRecord.of(training, syncState: state), try StoredRecord.of(recording, syncState: state)]
         }
         rows.append(try StoredRecord.of(LocalHorseRideProfile(horseId: "h1", profile: RideProfile(gaitWalkMaxKmh: 8), createdAt: stamp, updatedAt: stamp, version: 1), syncState: state))
-        rows.append(try StoredRecord.of(LocalRideDefaults(defaults: RideDefaults.builtIn, createdAt: stamp, updatedAt: stamp), syncState: state))
+        // Zapisane ustawienia jazd (wersja > 0 — wbudowanych wartości z wersją 0 eksport nie przenosi, jak w Androidzie).
+        var defaults = RideDefaults.builtIn
+        defaults.version = 1
+        defaults.gaitWalkMaxKmh = 6
+        rows.append(try StoredRecord.of(LocalRideDefaults(defaults: defaults, createdAt: stamp, updatedAt: stamp), syncState: state))
         try await setup.store.upsert(rows)
         for index in 1 ... 2 {
             try await setup.store.putTrack(StoredTrack(recordingId: "r\(index)", version: 1, format: ZkTrack.format, data: trackBytes(index)))

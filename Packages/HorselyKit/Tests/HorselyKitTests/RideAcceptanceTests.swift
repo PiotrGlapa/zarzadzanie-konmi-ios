@@ -167,7 +167,8 @@ struct RideAcceptanceTests {
         #expect(try await setup.store.read { try $0.operations() }.isEmpty, "tryb samodzielny — bez kolejki")
         let recording = try await savedRecording(setup)
         #expect(recording.distanceMeters == ride.stats.distanceMeters)
-        #expect(Set(recording.segments.map(\.gait)) == [.walk, .trot])
+        let gaits = Set(recording.segments.map(\.gait))
+        #expect(gaits.isSuperset(of: [.walk, .trot]) && !gaits.contains(.canter), "stęp i kłus, bez galopu (krótki postój na granicy pauzy dozwolony)")
         #expect(try await setup.store.track(recordingId: recording.id) != nil, "trasa zapisana w telefonie")
         #expect(try await setup.store.query(.trainingRecording).allSatisfy { $0.syncState == .local })
     }
