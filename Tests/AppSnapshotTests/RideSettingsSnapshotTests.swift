@@ -169,6 +169,27 @@ final class RideSettingsLogicTests: XCTestCase {
         XCTAssertEqual(model.unavailableType, .inactive("Lonża"))
     }
 
+    /// Fala poprawek (Task 27 nr 2): wybór rodzaju przed odczytem ustawień nic nie zmienia — nie blokuje odczytu (`dirty`) i nie zostawia
+    /// ekranu bez wartości.
+    func testTrainingTypeChoiceBeforeLoadingIsIgnored() async throws {
+        let environment = makeEnvironment(mode: .standalone, variant: .light)
+        await environment.prepareStore()
+        let all = try await environment.entries.allDictionaryItems().filter { $0.dictionaryType == .trainingType }
+        let lonza = try XCTUnwrap(all.first { $0.value == "Lonża" })
+        let model = RideSettingsModel()
+
+        model.selectTrainingType(lonza.id)
+        XCTAssertFalse(model.dirty)
+        XCTAssertNil(model.trainingTypeId)
+
+        await model.load(using: environment)
+        XCTAssertTrue(model.loaded, "odczyt dochodzi do skutku")
+        XCTAssertNotEqual(model.trainingTypeId, lonza.id)
+        model.selectTrainingType(lonza.id)
+        XCTAssertTrue(model.dirty)
+        XCTAssertEqual(model.trainingTypeId, lonza.id)
+    }
+
     func testSwitchesActAtOnce() async throws {
         let environment = makeEnvironment(mode: .standalone, variant: .light)
         let model = await RideSettingsFixtures.settingsModel(environment)

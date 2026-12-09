@@ -156,15 +156,15 @@ struct ConnectionRulesTests {
     }
 
     @Test func theMinimumAndTheTestedVersionAreAccepted() {
-        for version in ["1.5.0", "1.5.3", "1.6.1", "1.6", "1.7.0", "2.0.0"] {
+        for version in ["1.5.0", "1.5.3", "1.6.1", "1.6", "1.7.0", "2.0.0", "2.1.0", "3.0.0"] {
             #expect(ProgramVersion.check(version) == .supported, "\(version)")
         }
-        #expect(ProgramVersion.tested == ProgramVersion(major: 2, minor: 0, patch: 0))
+        #expect(ProgramVersion.tested == ProgramVersion(major: 3, minor: 0, patch: 0), "jak Android 3.0.2 TESTED_PROGRAM")
     }
 
     @Test func aNewerProgramThanTestedProducesAWarningButWorks() {
-        #expect(ProgramVersion.check("2.0.1") == .newerThanTested)
-        #expect(ProgramVersion.check("2.1.0") == .newerThanTested)
+        #expect(ProgramVersion.check("3.0.1") == .newerThanTested)
+        #expect(ProgramVersion.check("3.1.0") == .newerThanTested)
         #expect(VersionCheck.newerThanTested.isUsable)
     }
 

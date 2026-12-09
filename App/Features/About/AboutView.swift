@@ -8,8 +8,13 @@ struct AboutView: View {
     @Environment(AppEnvironment.self) private var environment
     @State private var unversioned = false
 
+    /// Wersja bez numeru kompilacji („3.0.0”) — tytuł „Co nowego w wersji …” (Android `AboutScreen.kt`).
+    private var marketingVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+    }
+
     private var appVersion: String {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        let version = marketingVersion
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
         return build.isEmpty ? version : "\(version) (\(build))"
     }
@@ -38,10 +43,11 @@ struct AboutView: View {
                     }
                 }
             }
-            Section(tr("about_whats_new_title")) {
-                Text("about_whats_new_fixes")
-                Text("about_whats_new_rating")
-                Text("about_whats_new_look")
+            // Opis zmian bieżącej wersji (FR-WER-01) — te same teksty co Android 3.0.2 (`AboutScreen.kt`).
+            Section(tr("about_whats_new_title", marketingVersion)) {
+                Text("about_whats_new_ride")
+                Text("about_whats_new_attachments")
+                Text("about_whats_new_analysis")
             }
             Section(tr("about_manual")) {
                 Text("about_manual_hint").foregroundStyle(HorselyColor.onSurfaceVariant)

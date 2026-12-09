@@ -171,7 +171,10 @@ final class RideSettingsModel {
         dirty = true
     }
 
+    /// Wybór przed odczytem ustawień byłby zmianą bez bazy: `dirty` zablokowałoby `apply`, więc `loaded` nigdy by nie przyszło, a pola
+    /// i „Zapisz” zostałyby zablokowane (fala poprawek, Task 27 nr 2).
     func selectTrainingType(_ id: String) {
+        guard loaded else { return }
         trainingTypeId = id
         dirty = true
     }

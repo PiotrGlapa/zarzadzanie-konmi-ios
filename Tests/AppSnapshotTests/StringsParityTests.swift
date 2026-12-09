@@ -141,6 +141,42 @@ final class StringsParityTests: XCTestCase {
         XCTAssertEqual(tr("rating_content", 3), "Ocena: 3 z 5")
     }
 
+    /// Fala poprawek (C-I1): każdy klucz tekstu zapisany w kodzie istnieje w katalogu — usunięty z `strings.xml` klucz nie może po cichu
+    /// pokazać się użytkownikowi jako surowa nazwa (`tr` zwraca klucz, gdy go brak). Skan źródeł `App/**` i pakietów: literały kluczy
+    /// (`a_b…`) w `tr(…)`, `trPlural(…)`, `Text(…)`, `LocalizedStringKey(…)`, `String(localized:)`, `navigationTitle(…)`, `Section(…)`,
+    /// `SectionHeader(…)`, w argumentach `title:`/`label:`/`hint:`/`titleKey:`/`messageKey:`/`key:` i w stałych `…Key = "…"`.
+    /// Klucze składane w locie (np. z nazwy rodzaju) zostają poza zasięgiem tej kontroli.
+    func testEveryTextKeyUsedInCodeExistsInTheCatalog() throws {
+        let catalog = try loadCatalog()
+        let known = Set(catalog.strings.keys).union(catalog.plurals.keys)
+        let quote = "\""
+        let key = quote + "([a-z][a-z0-9]*(?:_[a-z0-9]+)+)" + quote
+        let callPrefix = #"(?:\btr\(|\btrPlural\(|\bText\(|LocalizedStringKey\(|String\(localized:\s*|\.navigationTitle\(|\bSection\(|\bSectionHeader\(|\b(?:title|label|hint|titleKey|messageKey|key):\s*)"#
+        let calls = try NSRegularExpression(pattern: callPrefix + key)
+        let constants = try NSRegularExpression(pattern: #"\b\w*(?:Key|key)\s*[:=]\s*"# + key)
+        var checked = 0
+        var missing: [String] = []
+        for folder in ["App", "Packages/HorselyKit/Sources", "Packages/HorselyCore/Sources"] {
+            let root = repositoryRoot.appendingPathComponent(folder)
+            let files = try XCTUnwrap(FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil), "Brak katalogu \(root.path)")
+            for case let file as URL in files where file.pathExtension == "swift" {
+                let source = try String(contentsOf: file, encoding: .utf8)
+                let range = NSRange(source.startIndex..., in: source)
+                let regexes = folder == "App" ? [calls, constants] : [constants]
+                for regex in regexes {
+                    for match in regex.matches(in: source, range: range) {
+                        guard let found = Range(match.range(at: 1), in: source) else { continue }
+                        checked += 1
+                        let name = String(source[found])
+                        if !known.contains(name) { missing.append("\(name) (\(folder)/…/\(file.lastPathComponent))") }
+                    }
+                }
+            }
+        }
+        XCTAssertGreaterThan(checked, 500, "skan nie znalazł kluczy — zmieniona ścieżka źródeł?")
+        XCTAssertEqual(missing, [], "Klucze tekstów użyte w kodzie, których nie ma w katalogu")
+    }
+
     func testPluralFormsFollowPolishRules() {
         // Polska liczba mnoga: one (1), few (2–4, 22–24…), many (0, 5–21, 25…), other (ułamki — tu nie używane).
         XCTAssertEqual(trPlural("pairing_horses_count", 1), "1 koń")
