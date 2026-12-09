@@ -469,10 +469,10 @@
 - Modify: przejścia trybów i „Rozłącz” (`App/Features/Settings/WorkModeView.swift`, `ConnectionSettingsView.swift`, logika w `HorselyKit`), przywracanie kopii (`BackupService`), ostrzeżenia o jedynej kopii (jazdy z trasą wymienione w oknach przejścia, przywracania i braku hasła kopii)
 - Test: `HorselyKit/Tests/HorselyKitTests/ModeSwitchRideTests.swift`, `RideAcceptanceTests.swift`
 
-- [ ] **Step 1: Testy** — lista [PLAN-A] Task 30 Step 1 oraz `unsavedRideBlocksModeSwitchRestoreAndDisconnect` (komunikaty „Zakończ nagrywanie jazdy, zanim …” / „Zapisz lub odrzuć nagraną jazdę, zanim …” z `strings.xml`), `janitorRemovesUnreferencedRideFilesOlderThanHour`, `RideAcceptanceTests` — [WYM] 10.1, 10.4–10.7 i [ZAK] 10.1 na `FakeProgram`.
-- [ ] **Step 2:** Implementacja; push → PASS.
-- [ ] **Step 3:** Kompilacja częściowa „Deweloper”; właściciel z lokalnym serwerem 3.0 (nie `192.168.18.33`): [WYM] 10.1–10.3, 10.8 i [ZAK] 10.2–10.5. Wyniki i to, czego nie sprawdzono, do `acceptance-results.md`.
-- [ ] **Step 4: Commit** — `test: scenariusze odbioru 3.0 i przejscia trybow z nagraniami`
+- [x] **Step 1: Testy** — lista [PLAN-A] Task 30 Step 1 oraz `unsavedRideBlocksModeSwitchRestoreAndDisconnect` (komunikaty „Zakończ nagrywanie jazdy, zanim …” / „Zapisz lub odrzuć nagraną jazdę, zanim …” z `strings.xml`), `janitorRemovesUnreferencedRideFilesOlderThanHour`, `RideAcceptanceTests` — [WYM] 10.1, 10.4–10.7 i [ZAK] 10.1 na `FakeProgram`.
+- [x] **Step 2:** Implementacja; push → PASS.
+- [x] **Step 3:** Kompilacja częściowa „Deweloper”; właściciel z lokalnym serwerem 3.0 (nie `192.168.18.33`): [WYM] 10.1–10.3, 10.8 i [ZAK] 10.2–10.5. Wyniki i to, czego nie sprawdzono, do `acceptance-results.md`.
+- [x] **Step 4: Commit** — `test: scenariusze odbioru 3.0 i przejscia trybow z nagraniami`
 
 ### Task 32: Dokumentacja i wydanie 3.0.0
 
