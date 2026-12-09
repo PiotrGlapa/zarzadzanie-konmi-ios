@@ -20,8 +20,8 @@ public enum RideRecoveryCheck: Sendable, Hashable {
 public enum RideActionOutcome: Sendable, Hashable {
     /// Jazda zamknięta do zapisu — ekran zakończenia tej sesji.
     case finished(sessionId: String)
-    /// Jazda odrzucona.
-    case discarded
+    /// Jazda odrzucona; `kept` — pliki z jazdy, które zostały w aplikacji (`ride-media/kept/`), bo galeria ich nie przyjęła.
+    case discarded(kept: Int)
     /// Nie wyszło: `messageKey` — komunikat z katalogu, `pending` — stan sprawdzony ponownie po błędzie (jazda do ponownego pytania albo `nil`).
     case failed(messageKey: String, pending: UnfinishedRide?)
 }
@@ -136,11 +136,18 @@ public struct RideRecovery: Sendable {
         }
     }
 
-    /// „Odrzuć nagranie”: błąd → wpis w dzienniku, komunikat i ponowne sprawdzenie stanu.
-    public func discardReporting(sessionId: String) async -> RideActionOutcome {
+    /// „Odrzuć nagranie”: błąd → wpis w dzienniku, komunikat i ponowne sprawdzenie stanu. Z `keeper` (pytanie o niezakończoną jazdę
+    /// w aplikacji) zdjęcia i filmy z jazdy trafiają najpierw do galerii albo `kept/` (`RideDiscard`, jak „Anuluj” na ekranie zakończenia
+    /// i Android `RideRecoveryDialog.discardSession`); gdy któregoś pliku nie da się zachować, odrzucenie się przerywa — nic nie ginie.
+    public func discardReporting(sessionId: String, keeper: RideMediaKeeper? = nil) async -> RideActionOutcome {
         do {
-            try await discard(sessionId: sessionId)
-            return .discarded
+            guard let keeper else {
+                try await discard(sessionId: sessionId)
+                return .discarded(kept: 0)
+            }
+            let recovery = self
+            let kept = try await RideDiscard(store: store, keeper: keeper) { try await recovery.discard(sessionId: $0) }.run(sessionId: sessionId)
+            return .discarded(kept: kept)
         } catch {
             log("Odrzucenie jazdy nie powiodło się (\(String(describing: type(of: error))))")
             return .failed(messageKey: Self.discardFailedKey, pending: await pending())

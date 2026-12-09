@@ -88,8 +88,9 @@ public struct RideRecoveryContent: Sendable, Hashable {
     public let saveKey = "ride_recovery_save"
     public let discardKey = "ride_recovery_discard"
     public let discardTitleKey = "ride_recovery_discard_title"
-    /// Odrzucenie usuwa trasę i zdjęcia z aplikacji (kopia do galerii przy odrzuceniu — Task 21, wtedy `ride_recovery_discard_text_gallery`).
-    public let discardTextKey = "ride_recovery_discard_text"
+    /// Odrzucenie usuwa trasę, a zdjęcia i filmy z jazdy zachowuje w galerii (bez zgody — w aplikacji, `ride-media/kept/`), jak Android 10+
+    /// (`RideRecoveryDialog.kt`, `keepsInGallery`) i „Anuluj” na ekranie zakończenia.
+    public let discardTextKey = "ride_recovery_discard_text_gallery"
     public let discardConfirmKey = "ride_recovery_discard_confirm"
     public let discardBackKey = "ride_recovery_discard_back"
 

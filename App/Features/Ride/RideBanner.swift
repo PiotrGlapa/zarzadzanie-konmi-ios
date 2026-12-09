@@ -55,6 +55,22 @@ struct RideBanner: View {
     }
 }
 
+/// Pasek NAG-01 przypięty nad przewijaną listą Pulpitu i działu Treningi (`safeAreaInset(edge: .top)`, jak w Androidzie: pasek stoi nad
+/// treścią i nie odjeżdża z nią). Bez trwającej jazdy nie ma treści ani wysokości — wstawka zostaje w drzewie widoku, więc układ ekranu
+/// bez jazdy się nie zmienia.
+struct PinnedRideBanner: View {
+    @Environment(AppEnvironment.self) private var environment
+
+    var body: some View {
+        if let banner = RideStartPolicy.banner(environment.activeRide) {
+            RideBanner(content: banner) { environment.router.ride = .recording }
+                .padding(.horizontal, Spacing.screenEdge)
+                .padding(.vertical, Spacing.between)
+                .background(HorselyColor.background)
+        }
+    }
+}
+
 /// „Nagraj jazdę” (obok „+” w dziale Treningi, na karcie konia z wybranym koniem). Gdy jazda już trwa, start otwiera ekran nagrywania
 /// (jedno nagrywanie naraz — decyduje ekran startu).
 struct RideRecordButton: View {

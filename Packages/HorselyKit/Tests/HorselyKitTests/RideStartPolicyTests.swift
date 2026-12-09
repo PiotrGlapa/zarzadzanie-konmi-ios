@@ -239,6 +239,39 @@ struct RideStartPolicyTests {
         #expect(await recovery.check() == .none)
     }
 
+    /// Galeria bez zgody („Tylko dodawanie” odrzucone).
+    private struct RefusingGallery: RideGallery {
+        func save(file: URL, contentType: String) async -> Bool { false }
+    }
+
+    /// Fala poprawek (B-I1): „Odrzuć” z pytania o niezakończoną jazdę zachowuje zdjęcia i filmy jak „Anuluj” na ekranie zakończenia
+    /// i Android (`RideRecoveryDialog.discardSession`) — galeria, a bez zgody kopia w `kept/`; dopiero potem sesja i oryginały znikają.
+    @Test func discardFromTheRecoveryQuestionKeepsTheMedia() async throws {
+        let h = ControllerHarness()
+        defer { h.cleanUp() }
+        let id = try await recordAndKill(h, seconds: 8)
+        let store = try h.openStore()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("horsely-recovery-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let photo = folder.appendingPathComponent("zdjecie.jpg")
+        try Data([0xFF, 0xD8, 0xFF, 0xE0]).write(to: photo)
+        try await store.addMedia(sessionId: id, uri: photo.absoluteString, contentType: "image/jpeg", capturedAt: Date(timeIntervalSince1970: 1_790_000_005), lat: nil, lon: nil)
+        let deleted = LogLines()
+        let recovery = RideRecovery(
+            store: store, controller: h.controller(store, locations: FakeLocationSource(), motion: FakeMotionSource()),
+            deleteMedia: { uris in for uri in uris { deleted.append(uri) } }
+        )
+        let kept = folder.appendingPathComponent(RideMediaKeeper.keptDirectoryName, isDirectory: true)
+        let keeper = RideMediaKeeper(gallery: RefusingGallery(), mediaURL: { URL(string: $0) }, keptDirectory: kept)
+
+        #expect(await recovery.discardReporting(sessionId: id, keeper: keeper) == .discarded(kept: 1))
+
+        #expect(try FileManager.default.contentsOfDirectory(atPath: kept.path) == ["zdjecie.jpg"], "zdjęcie zostaje w aplikacji")
+        #expect(try await store.unfinished() == nil)
+        #expect(deleted.lines == [photo.absoluteString], "oryginał z sesji usunięty dopiero po zachowaniu kopii")
+    }
+
     // MARK: Błędy „Zapisz / Odrzuć / Zakończ” (poprawka I2)
 
     /// Nieudane „Zapisz” nie jest połykane: wpis w dzienniku (nazwa typu, bez konia), komunikat „ride_save_failed” i stan sprawdzony

@@ -831,6 +831,29 @@ struct RideRecordingControllerTests {
         #expect(h.logs.lines.contains { $0.hasPrefix("Odbiór GPS zakończył się (SimulatedFailure) — nagrywanie przerwane") })
     }
 
+    /// Fala poprawek (Task 15): ponowne uruchomienie odbioru GPS czeka `locationRestartDelay` — trzy próby nie przepadają w milisekundach,
+    /// a pauza w czasie odstępu odwołuje ponowienie.
+    @Test func locationRestartWaitsForTheDelayAndPauseCancelsIt() async throws {
+        let h = ControllerHarness()
+        defer { h.cleanUp() }
+        let store = try h.openStore()
+        let controller = h.controller(store, locationRestartDelay: .seconds(2))
+        _ = try await controller.start(horse: grom, params: params)
+        for s in 1...2 { await second(h, controller, s) }
+
+        h.locations.finishStream(error: "SimulatedFailure")
+        #expect(await h.waitUntil { h.logs.lines.contains { $0.hasPrefix("Odbiór GPS zakończył się (SimulatedFailure) — ponowne uruchomienie 1 z 3") } })
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(h.locations.starts == 1, "przed upływem odstępu odbiór nie rusza ponownie")
+        #expect(await h.waitUntil { h.locations.starts == 2 && h.locations.active })
+
+        h.locations.finishStream(error: "SimulatedFailure")
+        #expect(await h.waitUntil { h.logs.lines.contains { $0.hasPrefix("Odbiór GPS zakończył się (SimulatedFailure) — ponowne uruchomienie 2 z 3") } })
+        #expect(await controller.pause())
+        try await Task.sleep(for: .milliseconds(2_500))
+        #expect(h.locations.starts == 2, "pauza w czasie odstępu odwołuje ponowienie")
+    }
+
     /// I4: dwa równoczesne `resumeAfterRelaunch()` — drugie nic nie robi (nie zatrzymuje GPS i nie oznacza wznowionej jazdy jako przerwanej).
     @Test func concurrentResumeAfterRelaunchResumesOnce() async throws {
         let h = ControllerHarness()
@@ -1388,12 +1411,13 @@ final class ControllerHarness: @unchecked Sendable {
     }
 
     func controller(
-        _ store: RideSessionStore, locations: FakeLocationSource? = nil, motion: FakeMotionSource? = nil, log: (@Sendable (String) -> Void)? = nil
+        _ store: RideSessionStore, locations: FakeLocationSource? = nil, motion: FakeMotionSource? = nil, log: (@Sendable (String) -> Void)? = nil,
+        locationRestartDelay: Duration = .zero
     ) -> RideRecordingController {
         RideRecordingController(
             store: store, locations: locations ?? self.locations, motion: motion ?? self.motion, battery: battery,
             notifier: LocalRideNotifier(texts: .stringsXml, poster: alerts), activity: activity, clock: clock.millisProvider, log: log ?? logs.append,
-            tickInterval: nil
+            tickInterval: nil, locationRestartDelay: locationRestartDelay
         )
     }
 

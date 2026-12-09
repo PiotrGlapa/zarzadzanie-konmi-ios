@@ -42,7 +42,10 @@ struct RootView: View {
                 .rideRecoveryAlert(
                     Binding(get: { environment.router.ride == nil ? rideRecovery : nil }, set: { rideRecovery = $0 }),
                     onSave: { ride in Task { handleRecovery(await environment.rideRecovery.saveReporting(ride)) } },
-                    onDiscard: { ride in Task { handleRecovery(await environment.rideRecovery.discardReporting(sessionId: ride.sessionId)) } }
+                    // Zdjęcia i filmy z jazdy najpierw do galerii (albo `kept/`) — jak „Anuluj” na ekranie zakończenia i Android.
+                    onDiscard: { ride in
+                        Task { handleRecovery(await environment.rideRecovery.discardReporting(sessionId: ride.sessionId, keeper: environment.rideMediaKeeper())) }
+                    }
                 )
             }
         }
@@ -127,9 +130,8 @@ struct RootView: View {
             NewEntryView(request: request) { saved, edited in
                 Task {
                     let text = await environment.messageAfterSave(saved, edited: edited)
-                    environment.router.banner = BannerMessage(text: text) {
-                        Task { try? await environment.entries.undo(saved.undo) }
-                    }
+                    // „Cofnij” tylko wtedy, gdy zapis je oferuje (np. bez niego po zmianie zlanej z czekającą operacją).
+                    environment.router.banner = BannerMessage(text: text, saved: saved, entries: environment.entries)
                 }
             }
             .environment(environment)
@@ -158,8 +160,8 @@ struct RootView: View {
         switch outcome {
         case let .finished(id):
             environment.router.openRideFinish(sessionId: id)
-        case .discarded:
-            break
+        case let .discarded(kept):
+            if kept > 0 { environment.router.banner = BannerMessage(text: trPlural("ride_discard_kept_failed", kept)) }
         case let .failed(key, pending):
             environment.router.banner = BannerMessage(text: tr(key))
             rideRecovery = pending

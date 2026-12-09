@@ -209,13 +209,7 @@ struct AppRideFinishPorts: RideFinishPorts {
     }
 
     func discard(sessionId: String) async throws -> Int {
-        let log = environment.log
-        let media = environment.rideMedia
-        let keeper = RideMediaKeeper(
-            gallery: PhotoLibraryRideGallery(), mediaURL: { media.url(for: $0) },
-            keptDirectory: media.root.appendingPathComponent(RideMediaKeeper.keptDirectoryName, isDirectory: true),
-            log: { log.log(RideRecordingController.logCategory, $0) }
-        )
+        let keeper = environment.rideMediaKeeper()
         let recovery = environment.rideRecovery
         return try await RideDiscard(store: environment.rideSessions, keeper: keeper) { try await recovery.discard(sessionId: $0) }.run(sessionId: sessionId)
     }
@@ -257,7 +251,7 @@ struct RideFinishView: View {
     }
 
     var body: some View {
-        RideFinishContent(model: model)
+        RideFinishContent(model: model, onClose: onClose)
             .task { await model.load() }
             .onChange(of: model.exit) { _, exit in
                 guard let exit else { return }
@@ -278,6 +272,9 @@ struct RideFinishView: View {
 /// Treść ekranu zakończenia bez środowiska aplikacji poza formularzem (migawki podają gotowy model).
 struct RideFinishContent: View {
     @Bindable var model: RideFinishModel
+    /// Wyjście bez zapisu i bez odrzucenia (`router.ride = nil`, jak strzałka „Wstecz” Androida w `RideFinishFailed`): jazda zostaje
+    /// w bazie i przy następnym starcie wraca pytanie „Zapisz / Odrzuć” — ekran nie więzi użytkownika, gdy odrzucenie się nie udaje.
+    var onClose: () -> Void = {}
 
     var body: some View {
         Group {
@@ -311,6 +308,9 @@ struct RideFinishContent: View {
                     .background(HorselyColor.background)
                     .navigationTitle("ride_finish_form_title")
                     .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarLeading) { RideBackButton(action: onClose) }
+                    }
                 }
             case .ready:
                 if let form = model.form, let ride = model.ride {
@@ -336,6 +336,9 @@ struct RideFinishContent: View {
             Button(tr("ride_short_discard"), role: .destructive) { Task { await model.discardShortRide() } }
             if model.ride?.canSave == true {
                 Button(tr("ride_short_keep")) { model.keepShortRide() }
+            } else {
+                // Jazdy z jednym punktem nie da się zapisać; gdy jej odrzucenie się nie uda, „Wróć” zamyka ekran (jazda zostaje do pytania).
+                Button(tr("ride_recovery_discard_back"), role: .cancel) { onClose() }
             }
         } message: {
             Text(LocalizedStringKey(model.ride?.canSave == true ? "ride_short_text" : "ride_short_text_one_point"))

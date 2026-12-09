@@ -18,12 +18,6 @@ struct TrainingsSectionView: View {
         let today = environment.dates.today()
         NavigationStack {
             ScrollView {
-                // Pasek NAG-01 na górze listy, w treści przewijanej (bez jazdy nie ma wysokości — poprawka I1 Task 17).
-                if let banner = RideStartPolicy.banner(environment.activeRide) {
-                    RideBanner(content: banner) { environment.router.ride = .recording }
-                        .padding(.horizontal, Spacing.screenEdge)
-                        .padding(.vertical, Spacing.between)
-                }
                 if let list {
                     if list.items.isEmpty {
                         SectionEmpty(title: "trainings_section_empty_title", hint: "trainings_section_empty_hint")
@@ -38,6 +32,8 @@ struct TrainingsSectionView: View {
                 }
                 Color.clear.frame(height: Spacing.addButtonClearance)
             }
+            // Pasek NAG-01 przypięty nad listą (jak w Androidzie); bez jazdy nie ma wysokości.
+            .safeAreaInset(edge: .top, spacing: 0) { PinnedRideBanner() }
             .safeAreaInset(edge: .bottom) {
                 if let list { SectionFooter(text: tr("trainings_summary", list.count, Formats.money(list.total)), identifier: "trainings-section-summary") }
             }

@@ -5,7 +5,9 @@ import SwiftUI
 /// Przycinanie nagrania (Task 21 = Android 3.0.2 `TrimScreen.kt`, NAG-23) na osi czasu aktywnego (`totalSeconds` s jazdy bez pauz): podgląd
 /// śladu, przeliczone kafle (dystans, czas, chody) i „Zastosuj” z sekundami odciętymi z początku i z końca. Android ma jeden suwak z dwoma
 /// uchwytami (`RangeSlider`); SwiftUI go nie ma, więc są dwa suwaki — „Usuń z początku” i „Usuń z końca” — każdy z własnym opisem dla
-/// VoiceOver. Podgląd liczy się po puszczeniu suwaka (`TrimPreview`, ten sam kod co zapis). Wynik wolno zastosować tylko, gdy zostają co
+/// VoiceOver. Podgląd liczy się po puszczeniu suwaka (`TrimPreview`, ten sam kod co zapis) i jest trzymany w stanie widoku — przeliczenie
+/// statystyk całej jazdy nie powtarza się przy każdym kroku przeciągania. Ślad ma kolory chodów jak w Androidzie (`TrackCanvas` z odcinkami
+/// w `TrimScreen.kt`). Wynik wolno zastosować tylko, gdy zostają co
 /// najmniej 2 punkty (`refused` — wołający odmówił). Ekran nie zna zapisu — używa go ekran zakończenia jazdy i szczegóły treningu
 /// (`failure` — błąd zapisu przycięcia).
 struct TrimView: View {
@@ -21,19 +23,22 @@ struct TrimView: View {
     @State private var cutStart: Double = 0
     @State private var cutEnd: Double = 0
     @State private var committed = TrimCut(start: 0, end: 0)
+    /// Podgląd zatwierdzonego zakresu (`committed`) — liczony w `onChange`, nie w `body`.
+    @State private var stored: TrimPreview?
 
     private var total: Double { Double(max(totalSeconds, 1)) }
 
-    private var preview: TrimPreview {
-        TrimPreview(track: track, endedAtMillis: endedAtMillis, params: params, cutStartSeconds: committed.start, cutEndSeconds: committed.end)
+    private func makePreview(_ cut: TrimCut) -> TrimPreview {
+        TrimPreview(track: track, endedAtMillis: endedAtMillis, params: params, cutStartSeconds: cut.start, cutEndSeconds: cut.end)
     }
 
     var body: some View {
-        let preview = self.preview
+        // Tylko pierwsze wyświetlenie (przed `onChange`) liczy podgląd w miejscu; potem `body` czyta stan.
+        let preview = stored ?? makePreview(committed)
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Text("ride_trim_hint").font(.body).foregroundStyle(HorselyColor.onBackground).fixedSize(horizontal: false, vertical: true)
-                RideTrackPreview(track: preview.track ?? track)
+                RideTrackPreview(track: preview.track ?? track, segments: preview.stats?.segments)
                     .frame(height: 220)
                     .frame(maxWidth: .infinity)
                     .background(HorselyColor.surfaceVariant)
@@ -72,6 +77,7 @@ struct TrimView: View {
         .toolbar {
             ToolbarItem(placement: .topBarLeading) { RideBackButton(action: onBack) }
         }
+        .onChange(of: committed, initial: true) { _, cut in stored = makePreview(cut) }
     }
 
     /// Suwak jednego końca: razem z drugim nie może przekroczyć całego czasu jazdy.

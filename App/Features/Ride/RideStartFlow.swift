@@ -186,11 +186,16 @@ final class RideStartModel {
         }
     }
 
+    /// „Odrzuć”: zdjęcia i filmy z jazdy najpierw do galerii (albo `kept/`) — jak „Anuluj” na ekranie zakończenia i Android
+    /// (`RideRecoveryDialog.discardSession`); błąd zapisuje w dzienniku `RideRecovery`, a jazda wraca do pytania.
     func discard(_ ride: UnfinishedRide) async {
-        do {
-            try await environment.rideRecovery.discard(sessionId: ride.sessionId)
-        } catch {
-            environment.log.log(RideRecordingController.logCategory, "Odrzucenie jazdy nie powiodło się (\(String(describing: type(of: error))))")
+        switch await environment.rideRecovery.discardReporting(sessionId: ride.sessionId, keeper: environment.rideMediaKeeper()) {
+        case let .discarded(kept) where kept > 0:
+            environment.router.banner = BannerMessage(text: trPlural("ride_discard_kept_failed", kept))
+        case let .failed(key, _):
+            environment.router.banner = BannerMessage(text: tr(key))
+        default:
+            break
         }
         await gate()
     }

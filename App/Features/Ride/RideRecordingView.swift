@@ -371,7 +371,7 @@ private struct RideControls: View {
 /// z Androida.
 struct RideTrackPreview: View {
     let track: Track
-    /// `nil` — ślad w jednym kolorze, bez przerw na pauzach (przycinanie).
+    /// `nil` — ślad w jednym kolorze, bez przerw na pauzach.
     var segments: [GaitSegment]?
 
     var body: some View {

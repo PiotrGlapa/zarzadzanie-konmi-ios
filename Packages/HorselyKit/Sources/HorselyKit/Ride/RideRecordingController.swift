@@ -111,6 +111,9 @@ public actor RideRecordingController {
 
     /// Ile razy z rzędu ponawiamy odbiór GPS po nieoczekiwanym końcu strumienia, zanim przerwiemy jazdę.
     static let maxLocationRestarts = 3
+    /// Odstęp przed ponownym uruchomieniem odbioru GPS po samoczynnym końcu strumienia — chwilowy błąd systemu nie zużywa wszystkich prób
+    /// w milisekundach (fala poprawek, Task 15).
+    public static let defaultLocationRestartDelay: Duration = .seconds(1)
 
     private struct Status: Sendable {
         var sessionId: String?
@@ -126,6 +129,7 @@ public actor RideRecordingController {
     private let clock: @Sendable () -> Int64
     private let log: @Sendable (String) -> Void
     private let tickInterval: Duration?
+    private let locationRestartDelay: Duration
     private let status = Mutex(Status())
 
     /// Zadanie zaplanowane przez `prepareRelaunch` — akcje z Live Activity (proces uruchomiony w tle przez przycisk) czekają na nie, żeby
@@ -178,11 +182,13 @@ public actor RideRecordingController {
     ///   - clock: „teraz” w ms epoki — ten sam zegar co `RideSessionStore` (testy podają sterowany)
     ///   - log: wpis w dzienniku diagnostycznym (kategoria `logCategory`) — tekst bez współrzędnych i nazwy konia
     ///   - tickInterval: odstęp tików; `nil` — bez samoczynnych tików (testy wołają `tick()` same)
+    ///   - locationRestartDelay: odstęp przed ponownym uruchomieniem odbioru GPS (testy podają zero albo krótszy)
     public init(
         store: RideSessionStore, locations: any LocationSource, motion: any MotionSource, battery: any BatteryMonitor, notifier: any RideNotifier,
         activity: any RideActivityPresenter = NoRideActivityPresenter(),
         clock: @escaping @Sendable () -> Int64 = { Int64((Date().timeIntervalSince1970 * 1000).rounded()) },
-        log: @escaping @Sendable (String) -> Void = { _ in }, tickInterval: Duration? = RideRecordingController.defaultTickInterval
+        log: @escaping @Sendable (String) -> Void = { _ in }, tickInterval: Duration? = RideRecordingController.defaultTickInterval,
+        locationRestartDelay: Duration = RideRecordingController.defaultLocationRestartDelay
     ) {
         self.store = store
         self.locations = locations
@@ -193,6 +199,7 @@ public actor RideRecordingController {
         self.clock = clock
         self.log = log
         self.tickInterval = tickInterval
+        self.locationRestartDelay = locationRestartDelay
         let (stream, continuation) = AsyncStream<RideSnapshot>.makeStream(bufferingPolicy: .bufferingNewest(1))
         self.snapshots = stream
         self.snapshotContinuation = continuation
@@ -684,8 +691,9 @@ public actor RideRecordingController {
         }
     }
 
-    /// Strumień lokalizacji skończył się sam (nie przez `stopSensors`): wpis w dzienniku (tylko nazwa typu błędu), ponowne uruchomienie
-    /// odbioru, a po `maxLocationRestarts` próbach bez punktu albo bez zgody — przerwanie jazdy (`.interrupted`, powiadomienie).
+    /// Strumień lokalizacji skończył się sam (nie przez `stopSensors`): wpis w dzienniku (tylko nazwa typu błędu), po odstępie
+    /// `locationRestartDelay` ponowne uruchomienie odbioru, a po `maxLocationRestarts` próbach bez punktu albo bez zgody — przerwanie jazdy
+    /// (`.interrupted`, powiadomienie). Pauza, zakończenie albo nowy strumień w czasie odstępu odwołują ponowienie.
     private func locationStreamEnded(_ generation: Int) async {
         guard generation == locationGeneration, sensorsRunning, let machine = recorder, let id = sessionId, !finishing else { return }
         let cause = locations.lastStreamError ?? "bez błędu"
@@ -693,6 +701,8 @@ public actor RideRecordingController {
         locationRestarts += 1
         if locationRestarts <= Self.maxLocationRestarts && locations.authorization == .whenInUse {
             log(entry("Odbiór GPS zakończył się (\(cause)) — ponowne uruchomienie \(locationRestarts) z \(Self.maxLocationRestarts)", machine))
+            if locationRestartDelay > .zero { try? await Task.sleep(for: locationRestartDelay) }
+            guard generation == locationGeneration, sensorsRunning, recorder === machine, !finishing else { return }
             startLocationUpdates()
         } else {
             await abort(machine, id, reason: "Odbiór GPS zakończył się (\(cause)) — nagrywanie przerwane", notify: true)
