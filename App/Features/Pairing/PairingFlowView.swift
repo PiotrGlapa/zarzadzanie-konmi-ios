@@ -168,6 +168,9 @@ struct PairingFlowView: View {
                 if result.versionCheck == .newerThanTested { environment.settings.programVersionWarnedFor = result.programVersion }
                 let identity = try await environment.completePairing(request, result: result)
                 if identity == .match { onFinish() } else { step = .mismatch(identity) }
+            } catch let blocked as RideBlockedError {
+                // Niezapisana jazda (Task 31): dane telefonu i tryb samodzielny zostały bez zmian.
+                self.error = tr(blocked.messageKey)
             } catch {
                 self.error = tr("pairing_error_other")
                 step = .explainer

@@ -130,6 +130,10 @@ struct HorselyApp: App {
                     guard environment.workMode == .online else { return }
                     await background.scheduleRefresh()
                 }
+                .task {
+                    // Pliki z jazd bez odwołania i osierocone katalogi kolejki (Task 31, Android `MaintenanceTasks.runAtStartup`).
+                    await environment.sweepRideFiles()
+                }
         }
         // Sesja wysyłki plików w tle: system budzi aplikację, gdy wysyłka skończy się poza nią — zdarzenia odbiera `BackgroundUploader`.
         .backgroundTask(.urlSession(BackgroundUploader.identifier)) {}

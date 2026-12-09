@@ -39,19 +39,19 @@ struct ReportRepositoryRideTests {
 
     // MARK: Wzorzec `podstawowy`
 
-    private static func golden(_ file: String) throws -> Data {
+    static func golden(_ file: String) throws -> Data {
         // …/Packages/HorselyKit/Tests/HorselyKitTests/<ten plik> → …/Packages
         var packages = URL(fileURLWithPath: #filePath)
         for _ in 0 ..< 4 { packages.deleteLastPathComponent() }
         return try Data(contentsOf: packages.appendingPathComponent("HorselyCore/Tests/HorselyCoreTests/Resources/golden/ride-analysis/podstawowy/\(file)"))
     }
 
-    private static func expected() throws -> RideAnalysisReport {
+    static func expected() throws -> RideAnalysisReport {
         try JSONDecoder().decode(RideAnalysisReport.self, from: golden("expected.json"))
     }
 
     /// Wejście wzorca (`input.json`) jako zsynchronizowane rekordy magazynu telefonu; klucze wzorca są identyfikatorami.
-    private static func seed(_ store: RecordStore) async throws {
+    static func seed(_ store: RecordStore) async throws {
         let root = try JSONValue.parseKeepingScale(golden("input.json"))
         let stamp = LocalDateTime("2026-09-01T10:00:00")!
         func text(_ value: JSONValue, _ key: String) throws -> String { try #require(value[key]?.stringValue, "brak pola \(key)") }

@@ -67,6 +67,8 @@ struct ConnectionSettingsView: View {
     @State private var checking: String?
     @State private var confirmDisconnect = false
     @State private var disconnected = false
+    /// Niezapisana jazda blokuje „Rozłącz” (Task 31): okno „Nie można teraz rozłączyć”.
+    @State private var disconnectBlocked: RideModeBlock?
 
     var body: some View {
         List {
@@ -151,9 +153,14 @@ struct ConnectionSettingsView: View {
             Text(unsent > 0 ? tr("connection_disconnect_body") + "\n" + trPlural("connection_disconnect_queue_warning", unsent) : tr("connection_disconnect_body"))
         }
         .alert(tr("connection_disconnect"), isPresented: $disconnected) {
-            Button(tr("common_ok")) { Task { try? await environment.disconnect() } }
+            Button(tr("common_ok")) { Task { await completeDisconnect() } }
         } message: {
             Text("connection_disconnected_reminder")
+        }
+        .alert(tr("connection_blocked_title"), isPresented: Binding(get: { disconnectBlocked != nil }, set: { if !$0 { disconnectBlocked = nil } })) {
+            Button(tr("common_ok")) { disconnectBlocked = nil }
+        } message: {
+            Text(disconnectBlocked.map { tr(RideSessionGuard.messageKey($0, .disconnect)) } ?? "")
         }
     }
 
@@ -200,8 +207,24 @@ struct ConnectionSettingsView: View {
         }
     }
 
+    /// Po potwierdzeniu: niezapisana jazda — okno blokady (nic nie zostało ruszone), inaczej przypomnienie o unieważnieniu klucza.
     private func disconnect() {
-        disconnected = true
+        Task {
+            if let block = await environment.rideBlock() {
+                disconnectBlocked = block
+            } else {
+                disconnected = true
+            }
+        }
+    }
+
+    private func completeDisconnect() async {
+        do {
+            try await environment.disconnect()
+        } catch let error as RideBlockedError {
+            // Nagrywanie ruszyło między potwierdzeniem a „OK”: dane i połączenie bez zmian.
+            disconnectBlocked = error.block
+        } catch {}
     }
 
     static func origin(_ address: ServerAddress) -> String {

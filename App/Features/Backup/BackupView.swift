@@ -296,6 +296,11 @@ struct RestoreBackupFlow: View {
 
     private func restore() async {
         guard let file else { return }
+        // Niezapisana jazda blokuje odtworzenie jeszcze przed rozpakowaniem kopii (`BackupService.apply` sprawdza to jeszcze raz).
+        if let block = await environment.rideBlock() {
+            failure = tr(RideSessionGuard.messageKey(block, .restoreBackup))
+            return
+        }
         working = true
         defer { working = false }
         let service = environment.backup
@@ -308,6 +313,9 @@ struct RestoreBackupFlow: View {
             await environment.horseDirectory.refresh()
             onRestored()
             dismiss()
+        } catch let blocked as RideBlockedError {
+            // Niezapisana jazda (Task 31): „Zakończ nagrywanie jazdy, zanim przywrócisz kopię.” — dane bez zmian.
+            failure = tr(blocked.messageKey)
         } catch {
             let reason = (error as? BackupError)?.message ?? error.localizedDescription
             failure = tr("backup_restore_failed", reason)

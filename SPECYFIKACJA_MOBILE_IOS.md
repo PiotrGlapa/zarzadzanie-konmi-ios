@@ -2083,6 +2083,34 @@ w sieci komórkowej — jak w Androidzie. Różnice:
 - **Kontrola gzip** (`ZkTrack.isIntact`) sprawdza kompletny strumień deflate bez sumy CRC i długości — tak jak Android, który
   toleruje „Corrupt GZIP trailer”; dekodowanie trasy do mapy i statystyk nadal sprawdza sumę.
 
+### 9.16 Przejścia trybów z nagraniami, blokada niezapisanej jazdy i sprzątanie plików jazd
+
+Jak w Androidzie 3.0.2 (`RideSessionGuard`, `ModeSwitcher`, `MaintenanceTasks.sweepRideMedia`): przejście online → samodzielny
+zachowuje nagrania, trasy, profile jazd koni i ustawienia jazd jako dane telefonu (`Local`); przejście samodzielny → online
+zastępuje je razem z trasami, a oba okna ostrzeżenia dopisują „Zniknie też N jazd z trasą — to jedyna kopia trasy.”
+(`work_mode_online_rides`, tylko gdy w telefonie są nagrania). Ostrzeżenia przed odtworzeniem kopii i o kopii bez hasła już
+wspominają trasy jazd. Niezapisana jazda (nagrywanie, pauza, przerwane nagranie albo jazda zakończona, a niezapisana) blokuje
+zmianę trybu w obu kierunkach, odtworzenie kopii i „Rozłącz” — komunikatami „Zakończ nagrywanie jazdy, zanim …” / „Zapisz lub
+odrzuć nagraną jazdę, zanim …” ze `strings.xml`; operacja nie rusza wtedy żadnych danych ani klucza. Zamiatacz plików jazd działa
+przy starcie i po „Rozłącz”: usuwa pliki leżące bezpośrednio w `ride-media/`, do których nie odwołuje się żadna sesja i które są
+starsze niż godzina; przy czekającej sesji albo błędzie jej odczytu nie robi nic; `ride-media/kept/` (jedyna kopia zdjęć
+odrzuconej jazdy) nie jest sprzątany nigdy. Różnice:
+
+- **Strażnik sprawdzany dwa razy.** Ekrany pytają przed otwarciem okna (blokada zamiast ostrzeżenia), a usługi
+  (`PairingService.commit/switchToStandalone/disconnect`, `BackupService.apply`) jeszcze raz, PIERWSZE, przed jakąkolwiek
+  zmianą — także przed wyrejestrowaniem push i zapisem nowego klucza. Nagrywanie rozpoczęte w trakcie pobierania danych przed
+  przejściem na tryb samodzielny albo między potwierdzeniem a „OK” w „Rozłącz” kończy się oknem blokady, nie zmianą danych.
+- **Blokada odtworzenia kopii** jest komunikatem w oknie odtwarzania (z ekranu „Kopia zapasowa” i z wyboru trybu), sprawdzanym
+  przed rozpakowaniem pliku; blokada przy parowaniu, które zastępuje dane telefonu, jest komunikatem kreatora parowania.
+- **Osierocone katalogi kolejki plików.** Zamiatacz usuwa też katalogi `Outbox/<id operacji>` bez operacji w kolejce, starsze niż
+  godzina (zostają po zabiciu procesu między przygotowaniem pliku a zatwierdzeniem zapisu i po wysłanych operacjach — wysyłka
+  usuwa plik, a nie katalog). Gdy kolejki nie da się odczytać, nic nie jest usuwane. Android przechowuje pliki kolejki inaczej
+  i tego kroku nie ma.
+- **Nie sprzątane:** duble w `ride-media/kept/` po zabiciu procesu w trakcie „Anuluj” (zachowanie jedynej kopii ma pierwszeństwo
+  przed miejscem) i pliki magazynu załączników bez wiersza (sprząta je limit pamięci podręcznej) — jak w Androidzie.
+- **Liczba wpisów** w oknach przejścia samodzielny → online liczy rodzaje wpisów jak Android (wizyty, notatki, treningi, zakupy,
+  zawody i starty), bez nagrań, profili i ustawień jazd — nagrania są wymienione osobno.
+
 ---
 
 ## 9. Wymagania platformy iOS

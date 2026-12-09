@@ -42,10 +42,12 @@ public final class BackupService: Sendable {
     private let appVersion: String
     private let dates: any DateProvider
     private let newId: @Sendable () -> String
+    private let rideGuard: RideSessionGuard
 
+    /// - Parameter rideGuard: niezapisana jazda blokuje odtworzenie (Task 31); domyślnie bez blokady (testy bez jazd).
     public init(
         store: RecordStore, files: LocalFileStore, workDirectory: URL, appVersion: String, dates: any DateProvider = SystemDateProvider(),
-        newId: @escaping @Sendable () -> String = { UUID().uuidString.lowercased() }
+        newId: @escaping @Sendable () -> String = { UUID().uuidString.lowercased() }, rideGuard: RideSessionGuard = RideSessionGuard(nil)
     ) {
         self.store = store
         self.files = files
@@ -53,6 +55,7 @@ public final class BackupService: Sendable {
         self.appVersion = appVersion
         self.dates = dates
         self.newId = newId
+        self.rideGuard = rideGuard
     }
 
     // MARK: Zapis
@@ -219,9 +222,11 @@ public final class BackupService: Sendable {
     }
 
     /// Zastępuje dane telefonu zawartością kopii w jednej transakcji (rekordy, kosz, pliki załączników jako przypięte z miniaturami).
-    /// Błąd przed zatwierdzeniem zostawia dotychczasowe dane.
+    /// Błąd przed zatwierdzeniem zostawia dotychczasowe dane. Przy niezapisanej jeździe rzuca `RideBlockedError` przed jakąkolwiek zmianą
+    /// (sesja jazdy nie należy do danych kopii — zostałaby z koniem, którego już nie ma).
     @discardableResult
     public func apply(_ prepared: PreparedBackup) async throws -> RestoreSummary {
+        try await rideGuard.check(.restoreBackup)
         let exportData = try Data(contentsOf: prepared.directory.appendingPathComponent(BackupManifest.exportName))
         let document: ExportDocument
         do {

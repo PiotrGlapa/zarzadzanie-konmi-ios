@@ -67,6 +67,8 @@ final class AppEnvironment {
     @ObservationIgnored let recordings: RecordingRepository
     /// JEDYNY sklep sesji nagrywania (kontroler nagrywania i pasek NAG-01 dzielą tę instancję — Task 15).
     @ObservationIgnored let rideSessions: RideSessionStore
+    /// Blokada zmiany trybu, odtworzenia kopii i „Rozłącz” przy niezapisanej jeździe (Task 31) — czyta ten sam sklep sesji co nagrywanie.
+    @ObservationIgnored let rideGuard: RideSessionGuard
     /// JEDYNY kontroler nagrywania jazdy (aktor z maszyną `RideRecorder`).
     @ObservationIgnored let ride: RideRecordingController
     /// Odzyskiwanie niezakończonej jazdy (pytanie przy starcie, ekran startu) — na tym samym sklepie i kontrolerze (Task 17).
@@ -190,6 +192,8 @@ final class AppEnvironment {
         self.currentHorseParameters = { horseId in try? await rideSettings.effective(horseId: horseId) }
         let rideSessions = store.makeRideSessionStore()
         self.rideSessions = rideSessions
+        let rideGuard = RideSessionGuard(rideSessions)
+        self.rideGuard = rideGuard
         let rideNotifier = LocalRideNotifier(texts: .app)
         let ride = RideRecordingController(
             store: rideSessions, locations: SystemLocationSource(), motion: CoreMotionSource(), battery: DeviceBatteryMonitor(),
@@ -254,13 +258,14 @@ final class AppEnvironment {
             log: { log.log(RideRecordingController.logCategory, $0) }
         )
         self.resolver = ConflictResolver(store: store, client: client, capabilities: capabilitiesOf)
-        self.pairing = PairingService(store: store, client: client, secrets: secretStore, files: files)
+        self.pairing = PairingService(store: store, client: client, secrets: secretStore, files: files, rideGuard: rideGuard)
         self.reports = ReportRepository(store: store, client: client, mode: currentMode, dates: dates, capabilities: capabilitiesOf)
         self.notifications = NotificationScheduler(store: store)
         self.trash = TrashRepository(store: store, entries: entries, files: files, dates: dates)
         self.backup = BackupService(
             store: store, files: files, workDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("horsely-backup", isDirectory: true),
-            appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.1.0", dates: dates
+            appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.1.0", dates: dates,
+            rideGuard: rideGuard
         )
         let videoProgress = VideoProgress()
         self.videoProgress = videoProgress
@@ -529,6 +534,8 @@ final class AppEnvironment {
     /// Zapis parowania (pierwsze, ponowne albo zmiana trybu samodzielny → online).
     func completePairing(_ request: PairingRequest, result: PairingResult) async throws -> StableIdentity {
         let replacing = workMode == .standalone
+        // Niezapisana jazda: dane telefonu zostają, tryb samodzielny też (`RideBlockedError` — komunikat pokazuje kreator parowania).
+        if replacing { try await rideGuard.check(.switchMode) }
         // Ponowne parowanie (inny klucz albo serwer): stary telefon-adresat jest wyrejestrowany, zanim stary klucz zniknie (R9).
         if workMode == .online { await pushRegistrar.unregister() }
         let identity = try await pairing.commit(request, result: result, replacingStandaloneData: replacing)
@@ -550,9 +557,13 @@ final class AppEnvironment {
 
     /// „Rozłącz”: klucz, pamięć, kolejka i adresy usunięte; aplikacja wraca do wyboru trybu.
     func disconnect() async throws {
+        // Przed jakąkolwiek zmianą: sesja jazdy nie należy do danych, które „Rozłącz” czyści (zostałaby z koniem, którego już nie ma).
+        try await rideGuard.check(.disconnect)
         // Push: `DELETE push/device` musi wyjść, zanim klucz API zniknie z pęku kluczy (research R9); wynik nie blokuje odparowania.
         await pushRegistrar.unregister()
         try await pairing.disconnect()
+        // Po skasowaniu danych (sesja jazdy nie czeka — sprawdzone na początku): pliki z jazd bez odwołania nie zostają w telefonie.
+        await sweepRideFiles()
         connection.reset()
         connection.enterBackground()
         onlineStarted = false
@@ -582,6 +593,8 @@ final class AppEnvironment {
 
     /// Krok 2: dane zostają jako punkt startowy, połączenie i klucz znikają, tryb samodzielny.
     func completeStandaloneSwitch() async throws {
+        // Nagrywanie mogło ruszyć w trakcie pobierania danych — sprawdzenie przed wyrejestrowaniem push i jakąkolwiek zmianą.
+        try await rideGuard.check(.switchMode)
         await pushRegistrar.unregister()
         try await pairing.switchToStandalone()
         connection.reset()
@@ -608,6 +621,22 @@ final class AppEnvironment {
     /// Oznaczenie rekordu na listach (tryb online).
     func marker(_ type: RecordType, id: String) -> RecordMarker? {
         workMode == .online ? queue.marker(type, id: id) : nil
+    }
+
+    /// Jazda blokująca zmianę trybu, odtworzenie kopii i „Rozłącz” (okna przed operacją); błąd odczytu — `nil` (operacja sprawdzi jeszcze raz
+    /// i wtedy się nie wykona).
+    func rideBlock() async -> RideModeBlock? {
+        try? await rideGuard.blockedBy()
+    }
+
+    /// Sprzątanie plików jazd i osieroconych katalogów kolejki (Task 31, `RideMediaJanitor`): przy starcie aplikacji i po „Rozłącz”.
+    func sweepRideFiles() async {
+        let log = self.log
+        let janitor = RideMediaJanitor(
+            sessions: rideSessions, mediaDirectory: rideMedia.root, store: store, outboxDirectory: attachments.outboxDirectory,
+            log: { log.log(RideRecordingController.logCategory, $0) }
+        )
+        await janitor.sweep()
     }
 
     /// Niezakończona jazda z sklepu sesji (pasek NAG-01); uruchamia ją `RootView`.
