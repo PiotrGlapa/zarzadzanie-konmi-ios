@@ -5,7 +5,7 @@ import HorselyCore
 // `RideRecoveryDialog.kt`): czysta logika bez interfejsu, testowana w `RideStartPolicyTests`. Ekrany aplikacji (`App/Features/Ride/`) tylko
 // pokazują to, co tu wynika, i wołają system (zgody, kontroler nagrywania).
 //
-// Różnica względem Androida (SPECYFIKACJA_MOBILE_IOS.md 9.3, plan iOS Task 17): bez kroku optymalizacji baterii (nie dotyczy iOS) i bez
+// Różnica względem Androida (SPECYFIKACJA_MOBILE_IOS.md 12.3, plan iOS Task 17): bez kroku optymalizacji baterii (nie dotyczy iOS) i bez
 // osobnego ekranu powiadomień — o zgodę na powiadomienia aplikacja pyta systemem tuż przed startem, tylko gdy jeszcze nie pytała (tekst
 // kroku Androida opisuje stałe powiadomienie usługi, którego na iOS nie ma — jego rolę pełni Live Activity).
 

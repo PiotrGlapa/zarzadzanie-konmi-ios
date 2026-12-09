@@ -2,7 +2,7 @@ import ActivityKit
 import Foundation
 import HorselyCore
 
-// Wspólne dla aplikacji (`Horsely`) i rozszerzenia widżetów (`HorselyRideActivity`) — Task 16, FR-NAG-05, SPECYFIKACJA_MOBILE_IOS.md 9.5.
+// Wspólne dla aplikacji (`Horsely`) i rozszerzenia widżetów (`HorselyRideActivity`) — Task 16, FR-NAG-05, SPECYFIKACJA_MOBILE_IOS.md 12.5.
 
 /// Live Activity nagrywanej jazdy. Atrybut stały: nazwa konia (widoczna na ekranie blokady własnego telefonu — nigdy w dzienniku);
 /// stan: czas aktywny, dystans, chód, słaby GPS i pauza. **Bez współrzędnych** (konstytucja 3.0.0).

@@ -130,5 +130,5 @@ po zakończeniu prac programistycznych**, bez kompilacji częściowych w trakcie
 ## 13. Przed wysyłką do TestFlight (właściciel)
 
 - [ ] Etykiety „App Privacy” w App Store Connect zgodne z manifestem: dokładna lokalizacja i identyfikator urządzenia, funkcjonalność aplikacji,
-  niepowiązane z tożsamością, bez śledzenia (SPECYFIKACJA_MOBILE_IOS.md 9.22).
+  niepowiązane z tożsamością, bez śledzenia (SPECYFIKACJA_MOBILE_IOS.md 12.22).
 - [ ] Przypomnienie: kompilacja TestFlight wygasa po 90 dniach — nowa najpóźniej po 80 dniach od wgrania.

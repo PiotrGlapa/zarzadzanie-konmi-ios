@@ -2,7 +2,7 @@ import Foundation
 import HorselyCore
 
 // Odzyskiwanie jazdy po zabiciu procesu, przesunięciu albo nieudanym zakończeniu (Task 17 = Android 3.0.2 `RideRecovery` z
-// `RideRecoveryDialog.kt`, NAG-09, decyzja A13; SPECYFIKACJA_MOBILE_IOS.md 9.3). Wspólne dla pytania przy starcie aplikacji
+// `RideRecoveryDialog.kt`, NAG-09, decyzja A13; SPECYFIKACJA_MOBILE_IOS.md 12.3). Wspólne dla pytania przy starcie aplikacji
 // (`RideRecoveryAlert`) i ekranu startu nagrywania.
 
 /// Co jest w bazie sesji z punktu widzenia interfejsu.

@@ -99,7 +99,7 @@ targets:
       - package: HorselyCore
       - package: HorselyKit
 
-  # Live Activity nagrywanej jazdy (Task 16, SPECYFIKACJA_MOBILE_IOS.md 9.5): ekran blokady i Dynamic Island. Bez uprawnień (App Group,
+  # Live Activity nagrywanej jazdy (Task 16, SPECYFIKACJA_MOBILE_IOS.md 12.5): ekran blokady i Dynamic Island. Bez uprawnień (App Group,
   # pęk kluczy) i bez Firebase; tylko HorselyCore (formater treści i rejestr akcji przycisków).
   HorselyRideActivity:
     type: app-extension

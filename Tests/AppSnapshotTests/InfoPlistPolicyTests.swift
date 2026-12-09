@@ -62,7 +62,7 @@ final class InfoPlistPolicyTests: XCTestCase {
         XCTAssertFalse((share["UIBackgroundModes"] as? [String] ?? []).contains("remote-notification"))
     }
 
-    /// Live Activity nagrywania jazdy (Task 16, FR-NAG-05, SPECYFIKACJA 9.5): `NSSupportsLiveActivities` w aplikacji, rozszerzenie
+    /// Live Activity nagrywania jazdy (Task 16, FR-NAG-05, SPECYFIKACJA 12.5): `NSSupportsLiveActivities` w aplikacji, rozszerzenie
     /// `HorselyRideActivity` to rozszerzenie WidgetKit bez Firebase i bez trybów tła.
     func testLiveActivitiesAreSupported() throws {
         XCTAssertEqual(info["NSSupportsLiveActivities"] as? Bool, true)

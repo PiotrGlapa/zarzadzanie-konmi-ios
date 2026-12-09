@@ -11,7 +11,7 @@ i nagrywanie jazdy (GPS, akcelerometr, mapa, statystyki chodów, pogoda, raport 
 ## Dokumentacja
 
 - [SPECYFIKACJA_MOBILE_IOS.md](SPECYFIKACJA_MOBILE_IOS.md) — specyfikacja funkcji i wymagań platformy iOS
-  (wejście do `/speckit-specify`; sekcja „Różnice iOS względem Androida 3.0.2” opisuje odstępstwa wersji 3.0).
+  (wejście do `/speckit-specify`; rozdział 12 „Różnice iOS względem Androida 3.0.2” opisuje odstępstwa wersji 3.0).
 - [CHANGELOG.md](CHANGELOG.md) — historia zmian.
 - [specs/004-treningi-nagrania/acceptance-results.md](specs/004-treningi-nagrania/acceptance-results.md) — wyniki odbioru wersji 3.0
   i [device-checklist.md](specs/004-treningi-nagrania/device-checklist.md) — lista do sprawdzenia na telefonie.
@@ -37,7 +37,7 @@ Budowanie, testy i wysyłka do TestFlight odbywają się wyłącznie w GitHub Ac
 
 Lokalizacja jest używana tylko w trakcie nagrywania jazdy uruchomionego przez użytkownika („Podczas używania”, nigdy „Zawsze”)
 i nigdy nie trafia do dziennika diagnostycznego. Do Open‑Meteo wychodzi wyłącznie położenie zaokrąglone do 0,01° i dzień jazdy
-(wyłącznik w Ustawieniach). Manifest prywatności: `App/PrivacyInfo.xcprivacy`; szczegóły w SPECYFIKACJA_MOBILE_IOS.md 9.22.
+(wyłącznik w Ustawieniach). Manifest prywatności: `App/PrivacyInfo.xcprivacy`; szczegóły w SPECYFIKACJA_MOBILE_IOS.md 12.22.
 
 ## Plik konfiguracyjny Firebase
 

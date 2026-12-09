@@ -23,7 +23,7 @@ public enum RideStartError: Error, Sendable, Equatable {
     case locationUnavailable
 }
 
-/// Jak uruchomiono aplikację — decyduje, czy niezakończona jazda wraca do nagrywania (A13 na iOS, [ZAK] 6, SPECYFIKACJA 9.3).
+/// Jak uruchomiono aplikację — decyduje, czy niezakończona jazda wraca do nagrywania (A13 na iOS, [ZAK] 6, SPECYFIKACJA 12.3).
 public enum RideLaunchKind: Sendable, Hashable {
     /// Użytkownik otworzył aplikację (stan `.inactive` w `didFinishLaunching`). Niezakończona jazda NIE jest wznawiana: system, który
     /// zamknął aplikację, wznawia ją w tle, więc uruchomienie na pierwszym planie z jazdą w bazie oznacza przesunięcie (albo nieudane

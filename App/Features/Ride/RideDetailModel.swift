@@ -283,7 +283,7 @@ final class RideDetailModel {
         trimRefused = false
         trimFailure = nil
         // Na ekranie może jeszcze być trasa poprzedniej wersji nagrania (np. zmienionego w programie) — liczymy wyłącznie z trasy bieżącej
-        // wersji. Gdy jej nie udało się wczytać ani pobrać, zmiana nie startuje ze starych punktów (SPEC 9.15).
+        // wersji. Gdy jej nie udało się wczytać ani pobrać, zmiana nie startuje ze starych punktów (SPEC 12.15).
         if loadedKey != trackKey { await trackTask?.value }
         guard let view = recording, let route = track.track, let key = trackKey, loadedKey == key, key == TrackKey(view.recording) else {
             finish(action, .failed(tr("ride_stats_track_unavailable")))

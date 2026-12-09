@@ -377,7 +377,7 @@ public final class RecordingRepository: Sendable {
     /// Punkty trasy nagrania: z magazynu tras; gdy ich brak (nagranie pobrane z programu) albo trasa jest starsza niż zsynchronizowane
     /// nagranie, a program ma `trainingRecordings` — pobranie `GET trainings/{id}/recording` (`TrackFetch`) i zapis w telefonie.
     /// `nil`, gdy aktualnej trasy nie ma i nie da się jej pobrać (tryb samodzielny, brak sieci, uszkodzona trasa). Różnica względem
-    /// Androida (SPEC 9.15): starej trasy nie zwraca — przycięcie, przeliczenie, mapa, GPX i raport nie liczą po cichu ze starych punktów.
+    /// Androida (SPEC 12.15): starej trasy nie zwraca — przycięcie, przeliczenie, mapa, GPX i raport nie liczą po cichu ze starych punktów.
     public func track(_ recordingId: String) async -> Track? {
         let row = try? await store.get(.trainingRecording, id: recordingId)
         let stored = try? await store.track(recordingId: recordingId)

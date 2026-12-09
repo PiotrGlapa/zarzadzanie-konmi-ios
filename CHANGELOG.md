@@ -7,7 +7,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/). Wersje zgodne 
 Wersja 3.0.0 ([specs/004-treningi-nagrania](specs/004-treningi-nagrania/acceptance-results.md), plan
 `docs/superpowers/plans/2026-11-22-treningi-nagrania-ios.md`): załączniki treningów oraz nagrywanie jazdy (GPS, akcelerometr, pogoda)
 z mapą, statystykami chodów i raportem „Analiza jazd” — zakres Androida 3.0.2, w obu trybach pracy. Zmiana MAJOR także dlatego, że
-aplikacja po raz pierwszy używa lokalizacji (wąski wyjątek od zasady II konstytucji, [SPECYFIKACJA_MOBILE_IOS.md 9.9](SPECYFIKACJA_MOBILE_IOS.md)).
+aplikacja po raz pierwszy używa lokalizacji (wąski wyjątek od zasady II konstytucji, [SPECYFIKACJA_MOBILE_IOS.md 12.9](SPECYFIKACJA_MOBILE_IOS.md#129-wyjątki-z-zasady-ii-konstytucji)).
 
 ### Dodano
 
@@ -17,7 +17,7 @@ aplikacja po raz pierwszy używa lokalizacji (wąski wyjątek od zasady II konst
 - **Nagrywanie jazdy**: „Nagraj jazdę” w dziale Treningi i na karcie konia, instrukcja noszenia telefonu, GPS (`CLLocationUpdate`)
   i rytm z akcelerometru (Core Motion; surowe dane nie są zapisywane), nagrywanie przy zablokowanym ekranie, **Live Activity**
   (ekran blokady i Dynamic Island) z przyciskami „Pauza / Wznów” i „Zakończ”, pasek nagrywania na Pulpicie i w dziale Treningi,
-  odzyskiwanie niezakończonej jazdy („Zapisz / Odrzuć”), bezpieczniki (bateria, 8 h, za krótkie nagranie, słaby sygnał GPS),
+  odzyskiwanie niezakończonej jazdy („Zapisz / Odrzuć”; „Odrzuć” zachowuje zdjęcia i filmy w galerii), bezpieczniki (bateria, 8 h, za krótkie nagranie, słaby sygnał GPS),
   formularz treningu wypełniony po jeździe, przycinanie początku i końca (trwałe), zdjęcia i filmy z jazdy dołączane do treningu.
 - **Statystyki i chody**: dystans, czasy, prędkości, przewyższenia, podział na postój / stęp / kłus / galop i punkty obciążenia;
   liczone w telefonie tymi samymi plikami wzorcowymi co w Androidzie; „Przelicz z obecnymi ustawieniami konia”.
@@ -70,7 +70,7 @@ aplikacja po raz pierwszy używa lokalizacji (wąski wyjątek od zasady II konst
 - Program „Horsely” 3.0.0 (API `/api/v3`) dla funkcji nagrań i załączników treningów w trybie z serwerem. Starszy program działa
   jak dotąd, a nagrania i operacje z nimi czekają w kolejce telefonu („Czeka na aktualizację programu”) do jego aktualizacji.
 - iOS 18, iPhone; dokładna lokalizacja (przybliżona blokuje start jazdy).
-- Przy wydaniu do TestFlight: etykiety „App Privacy” w App Store Connect zgodne z manifestem prywatności (SPECYFIKACJA_MOBILE_IOS.md 9.22).
+- Przy wydaniu do TestFlight: etykiety „App Privacy” w App Store Connect zgodne z manifestem prywatności (SPECYFIKACJA_MOBILE_IOS.md 12.22).
 
 ### Znane ograniczenia
 
@@ -81,16 +81,22 @@ aplikacja po raz pierwszy używa lokalizacji (wąski wyjątek od zasady II konst
   [acceptance-results.md](specs/004-treningi-nagrania/acceptance-results.md).
 - iOS nie gwarantuje pracy w tle: pogoda po powrocie zasięgu i dopobieranie tras ruszają w tle „w miarę możliwości” systemu;
   przerwane przekodowanie filmu czeka do następnego uruchomienia aplikacji lub zadania w tle.
-- Jazda wstrzymana, zamknięta przez system i otwarta ręcznie, staje się przerwana („Zapisz / Odrzuć”) zamiast wrócić jako wstrzymana (SPECYFIKACJA_MOBILE_IOS.md 9.3).
+- Jazda wstrzymana, zamknięta przez system i otwarta ręcznie, staje się przerwana („Zapisz / Odrzuć”) zamiast wrócić jako wstrzymana (SPECYFIKACJA_MOBILE_IOS.md 12.3).
 - Zdjęcie z aparatu aplikacji nie ma EXIF, więc nie dostaje czasu ani miejsca wykonania.
-- Załączniki dodaje się w szczegółach wpisu, nie w formularzu nowego treningu (różnica względem Androida, 9.17).
+- Załączniki dodaje się w szczegółach wpisu, nie w formularzu nowego treningu (różnica względem Androida, 12.17).
 - Tekst „Anuluj” jazdy z galerii wspomina folder „Zarzadzanie konmi”, którego na iOS nie ma; po nieudanym końcowym zapisie punktów
-  aplikacja nie mówi, że ostatnie punkty przepadły (9.19).
+  aplikacja nie mówi, że ostatnie punkty przepadły (12.19).
 - Przypięte pliki załączników po zabiciu procesu między przeniesieniem pliku a zapisem oraz duble w `ride-media/kept/` nie są sprzątane
-  (jak w Androidzie; pliki mogą nieść położenie w EXIF; 9.16).
+  (jak w Androidzie; pliki mogą nieść położenie w EXIF; 12.16).
 - Zachowania przeniesione z Androida 3.0.2 bez zmian, m.in.: zbędny konflikt, gdy pogoda dołączona do czekającego nagrania zmieni
-  klucz idempotencji po utracie odpowiedzi; zmiana ustawień jazd z synchronizacji w trakcie edycji bywa nadpisana po cichu (9.21).
+  klucz idempotencji po utracie odpowiedzi; zmiana ustawień jazd z synchronizacji w trakcie edycji bywa nadpisana po cichu (12.21).
 - Pełne pobranie z programu 3.0 niesie wszystkie trasy (raz na dobę) — przy wielu nagraniach to dużo danych.
+- Zdjęcia z jazdy w niewysłanej kolejce przy „Odrzuć zmianę”, „Rozłącz” albo przejściu na tryb samodzielny nie trafiają do galerii;
+  przejście na tryb samodzielny kasuje niewysłane filmy z jazdy (12.21).
+- Aparat jazdy nie ma limitu długości filmu: film 720p ≥ 100 MB nie zostanie wysłany, a jego źródło trafia do `ride-media/kept/`
+  (12.17).
+- „Cofnij” nie jest oferowane po zmianie scalonej z czekającą w kolejce operacją (np. edycja treningu, który jeszcze nie został
+  wysłany), a nieudane „Rozłącz” zostawia klucz i dane, ale z wyrejestrowanymi powiadomieniami push (12.21).
 
 ## [2.1.0] — 2026-11-05
 

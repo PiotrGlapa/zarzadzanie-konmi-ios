@@ -874,7 +874,7 @@ struct RecordingRepositoryTests {
     }
 
     /// Przycięcie i przeliczenie biorą trasę z `track`: gdy aktualnej nie da się pobrać, nie liczą po cichu ze starej (różnica względem
-    /// Androida, SPEC 9.15).
+    /// Androida, SPEC 12.15).
     @Test func trimAndRecalculationDoNotStartFromAnOlderRouteWhenTheDownloadFails() async throws {
         let failing = try makeSetup()
         try await seedChangedInTheProgram(failing)

@@ -43,7 +43,7 @@ public struct TrackTrimError: Error, Sendable, Equatable {
 
     /// Najdłuższy zakres `[początek trasy, koniec nagrania]`, z którego wolno liczyć statystyki: 7 dni. Nagrywanie kończy się samo po
     /// 8 h, więc poprawne nagrania (także z długimi pauzami) mieszczą się z dużym zapasem; dalsze `t0` (uszkodzone dane z programu
-    /// albo kopii) dawałoby setki milionów okien 5 s i alokację, która zabiłaby aplikację. Android tego limitu nie ma (SPEC 9.15).
+    /// albo kopii) dawałoby setki milionów okien 5 s i alokację, która zabiłaby aplikację. Android tego limitu nie ma (SPEC 12.15).
     public static let maxSpanMillis: Int64 = 7 * 24 * 60 * 60 * 1000
 
     /// Zakres `[początek trasy, koniec nagrania]` niemieszczący się w `Int64` ms (uszkodzone `t0` z serwera albo kopii) albo dłuższy

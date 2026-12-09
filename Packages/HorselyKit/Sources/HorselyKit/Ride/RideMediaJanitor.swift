@@ -9,7 +9,7 @@ import HorselyCore
 ///    sesja (nagrywana, przerwana albo zakończona, a niezapisana) albo jej odczyt się nie udał, nie robi nic: lista plików sesji mogłaby
 ///    być niepełna. Podkatalogów nie przegląda — `ride-media/kept/` (pliki odrzuconej jazdy bez zgody na galerię, `RideMediaKeeper`) to
 ///    jedyna kopia zdjęć użytkownika i nigdy nie jest sprzątany.
-/// 2. Różnica iOS (SPECYFIKACJA_MOBILE_IOS.md 9.16): katalogi operacji w `Outbox/` (nazwa = `id` operacji), których operacji nie ma już
+/// 2. Różnica iOS (SPECYFIKACJA_MOBILE_IOS.md 12.16): katalogi operacji w `Outbox/` (nazwa = `id` operacji), których operacji nie ma już
 ///    w kolejce i które są starsze niż `orphanMinAge` — zostają po zabiciu procesu między przygotowaniem pliku a zatwierdzeniem zapisu
 ///    i po wysłanych operacjach (wysyłka usuwa plik, a nie katalog). Gdy kolejki nie da się odczytać, nic nie jest usuwane.
 ///
