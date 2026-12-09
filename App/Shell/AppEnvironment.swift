@@ -264,7 +264,7 @@ final class AppEnvironment {
         self.trash = TrashRepository(store: store, entries: entries, files: files, dates: dates)
         self.backup = BackupService(
             store: store, files: files, workDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("horsely-backup", isDirectory: true),
-            appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.1.0", dates: dates,
+            appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "3.0.0", dates: dates,
             rideGuard: rideGuard
         )
         let videoProgress = VideoProgress()
