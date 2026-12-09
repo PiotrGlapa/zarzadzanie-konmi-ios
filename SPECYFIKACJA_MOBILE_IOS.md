@@ -2106,8 +2106,12 @@ odrzuconej jazdy) nie jest sprzątany nigdy. Różnice:
   godzina (zostają po zabiciu procesu między przygotowaniem pliku a zatwierdzeniem zapisu i po wysłanych operacjach — wysyłka
   usuwa plik, a nie katalog). Gdy kolejki nie da się odczytać, nic nie jest usuwane. Android przechowuje pliki kolejki inaczej
   i tego kroku nie ma.
-- **Nie sprzątane:** duble w `ride-media/kept/` po zabiciu procesu w trakcie „Anuluj” (zachowanie jedynej kopii ma pierwszeństwo
-  przed miejscem) i pliki magazynu załączników bez wiersza (sprząta je limit pamięci podręcznej) — jak w Androidzie.
+- **Nie sprzątane (świadoma luka, jak w Androidzie 3.0.2):** duble w `ride-media/kept/` po zabiciu procesu w trakcie „Anuluj”
+  (zachowanie jedynej kopii ma pierwszeństwo przed miejscem) oraz przypięty plik `Files/<id załącznika>/original.*` (i miniatura)
+  po zabiciu procesu między przeniesieniem pliku do magazynu a zatwierdzeniem zapisu w trybie samodzielnym — nie ma wiersza
+  `local_file`, więc nie obejmuje go limit pamięci podręcznej. Taki plik zostaje do odtworzenia kopii (`LocalFileStore.retain`,
+  Android `LocalFiles.retainOnly`) albo do usunięcia danych aplikacji; może nieść położenie w EXIF. Zamiatacz tego katalogu nie
+  przegląda, bo błędnie uznana sierota oznaczałaby utratę pliku użytkownika.
 - **Liczba wpisów** w oknach przejścia samodzielny → online liczy rodzaje wpisów jak Android (wizyty, notatki, treningi, zakupy,
   zawody i starty), bez nagrań, profili i ustawień jazd — nagrania są wymienione osobno.
 

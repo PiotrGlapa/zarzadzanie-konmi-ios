@@ -64,4 +64,15 @@ public struct RideSessionGuard: Sendable {
         case .disconnect: block == .recording ? "connection_blocked_recording" : "connection_blocked_unsaved"
         }
     }
+
+    /// Tytuł okna blokady (Android `WorkModeScreen`/`ConnectionSettingsScreen`): zmiana trybu (także parowanie zastępujące dane telefonu
+    /// i wznowienie przerwanej zmiany) — „Nie można teraz zmienić trybu”, „Rozłącz” — „Nie można teraz rozłączyć”; odtworzenie kopii
+    /// pokazuje sam komunikat w oknie odtwarzania (`nil`, jak komunikat bez tytułu w Androidzie).
+    public static func titleKey(_ action: GuardedAction) -> String? {
+        switch action {
+        case .switchMode: "work_mode_blocked_title"
+        case .disconnect: "connection_blocked_title"
+        case .restoreBackup: nil
+        }
+    }
 }

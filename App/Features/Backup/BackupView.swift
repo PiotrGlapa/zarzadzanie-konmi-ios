@@ -296,6 +296,8 @@ struct RestoreBackupFlow: View {
 
     private func restore() async {
         guard let file else { return }
+        // Ponowna próba zaczyna bez komunikatu poprzedniej.
+        failure = nil
         // Niezapisana jazda blokuje odtworzenie jeszcze przed rozpakowaniem kopii (`BackupService.apply` sprawdza to jeszcze raz).
         if let block = await environment.rideBlock() {
             failure = tr(RideSessionGuard.messageKey(block, .restoreBackup))

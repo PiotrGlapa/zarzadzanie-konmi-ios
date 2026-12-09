@@ -87,7 +87,7 @@ struct WorkModeView: View {
         .alert(tr("work_mode_failed"), isPresented: $failure) {
             Button(tr("common_ok")) {}
         }
-        .alert(tr("work_mode_blocked_title"), isPresented: Binding(get: { blocked != nil }, set: { if !$0 { blocked = nil } })) {
+        .alert(tr(RideSessionGuard.titleKey(.switchMode) ?? ""), isPresented: Binding(get: { blocked != nil }, set: { if !$0 { blocked = nil } })) {
             Button(tr("common_ok")) { blocked = nil }
         } message: {
             Text(blocked.map { tr(RideSessionGuard.messageKey($0, .switchMode)) } ?? "")
@@ -102,7 +102,15 @@ struct WorkModeView: View {
         }
         .onAppear {
             // Wznowienie przerwanej zmiany trybu (np. aplikacja zamknięta w trakcie parowania).
-            if environment.workMode == .standalone, environment.settings.modeChangePending == "toOnline" { pairing = true }
+            // Niezapisana jazda: okno blokady zamiast kreatora — zmiana zostaje zapamiętana i wznowi się po zapisaniu albo odrzuceniu jazdy.
+            guard environment.workMode == .standalone, environment.settings.modeChangePending == "toOnline" else { return }
+            Task {
+                if let block = await environment.rideBlock() {
+                    blocked = block
+                } else {
+                    pairing = true
+                }
+            }
         }
     }
 

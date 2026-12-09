@@ -307,6 +307,36 @@ struct ModeSwitchRideTests {
         #expect(try setup.secrets.read() == nil)
     }
 
+    /// Runda poprawek 1 (I1): parowanie, które zastępuje dane telefonu (także wznowienie przerwanej zmiany trybu), przy jeździe zakończonej,
+    /// a niezapisanej daje błąd, z którego kreator buduje okno „Nie można teraz zmienić trybu” z komunikatem „Zapisz lub odrzuć nagraną jazdę,
+    /// zanim zmienisz tryb pracy.” (Android `WorkModeScreen`); zwykłe ponowne parowanie (bez zastępowania danych) nie jest blokowane.
+    @Test func pairingOverPhoneDataBlockedByAnUnsavedRideCarriesTheWorkModeWindow() async throws {
+        let setup = try makeSetup()
+        try await rideData(setup, state: .local)
+        let id = try await startRide(setup)
+        try await setup.sessions.setState(sessionId: id, state: .finished, endedAtMillis: Self.rideStart + 600_000)
+        let (request, result) = pairingRequest(setup)
+
+        var caught: RideBlockedError?
+        do {
+            _ = try await setup.pairing.commit(request, result: result, replacingStandaloneData: true)
+        } catch let error as RideBlockedError {
+            caught = error
+        }
+
+        let blocked = try #require(caught)
+        #expect(blocked == RideBlockedError(block: .waitingForSave, action: .switchMode))
+        #expect(RideSessionGuard.titleKey(blocked.action) == "work_mode_blocked_title")
+        #expect(blocked.messageKey == "work_mode_blocked_unsaved")
+        #expect(RideSessionGuard.titleKey(.disconnect) == "connection_blocked_title")
+        #expect(RideSessionGuard.titleKey(.restoreBackup) == nil, "odtworzenie kopii — sam komunikat w oknie odtwarzania")
+        #expect(try await setup.store.count(.trainingRecording) == 2, "dane telefonu bez zmian")
+
+        // Ponowne parowanie w trybie z programem (bez zastępowania danych) nie dotyka danych telefonu — bez blokady.
+        _ = try await setup.pairing.commit(request, result: result, replacingStandaloneData: false)
+        #expect(try setup.secrets.read() == "hk_nowy")
+    }
+
     /// Usługi bez strażnika (testy i wywołania sprzed Task 31) zachowują się jak dotąd.
     @Test func withoutAGuardNothingIsBlocked() async throws {
         let setup = try makeSetup(guarded: false)

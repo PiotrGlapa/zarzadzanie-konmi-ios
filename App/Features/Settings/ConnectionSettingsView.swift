@@ -69,6 +69,8 @@ struct ConnectionSettingsView: View {
     @State private var disconnected = false
     /// Niezapisana jazda blokuje „Rozłącz” (Task 31): okno „Nie można teraz rozłączyć”.
     @State private var disconnectBlocked: RideModeBlock?
+    /// „Rozłącz” nie powiodło się z innego powodu niż jazda — tryb się nie zmienił, użytkownik widzi błąd zamiast ciszy.
+    @State private var disconnectFailed = false
 
     var body: some View {
         List {
@@ -157,7 +159,12 @@ struct ConnectionSettingsView: View {
         } message: {
             Text("connection_disconnected_reminder")
         }
-        .alert(tr("connection_blocked_title"), isPresented: Binding(get: { disconnectBlocked != nil }, set: { if !$0 { disconnectBlocked = nil } })) {
+        .alert(tr("connection_disconnect"), isPresented: $disconnectFailed) {
+            Button(tr("common_ok")) {}
+        } message: {
+            Text(tr("work_mode_failed"))
+        }
+        .alert(tr(RideSessionGuard.titleKey(.disconnect) ?? ""), isPresented: Binding(get: { disconnectBlocked != nil }, set: { if !$0 { disconnectBlocked = nil } })) {
             Button(tr("common_ok")) { disconnectBlocked = nil }
         } message: {
             Text(disconnectBlocked.map { tr(RideSessionGuard.messageKey($0, .disconnect)) } ?? "")
@@ -224,7 +231,9 @@ struct ConnectionSettingsView: View {
         } catch let error as RideBlockedError {
             // Nagrywanie ruszyło między potwierdzeniem a „OK”: dane i połączenie bez zmian.
             disconnectBlocked = error.block
-        } catch {}
+        } catch {
+            disconnectFailed = true
+        }
     }
 
     static func origin(_ address: ServerAddress) -> String {
