@@ -458,9 +458,9 @@
 - Modify: `HorselyKit/Sync/SyncService.swift`, `HorselyCore/Sync/SyncMerger.swift`, `Background/BackgroundTasks.swift`
 - Test: `HorselyKit/Tests/HorselyKitTests/RecordingSyncTests.swift`, `HorselyCore/Tests/HorselyCoreTests/SyncMergerTests.swift`
 
-- [ ] **Step 1: Testy** — lista [PLAN-A] Task 29 Step 1, w tym `syncMergerKeepsRecordingsOnV1Server` (pełne pobranie bez kolekcji → nagranie, trasa, profil, ustawienia zostają) i `trackFetcherDownloadsMissingTracks`.
-- [ ] **Step 2:** Implementacja; push → PASS.
-- [ ] **Step 3: Commit** — `feat(sync): pobieranie nagran, tras, profili i ustawien jazd`
+- [x] **Step 1: Testy** — lista [PLAN-A] Task 29 Step 1, w tym `syncMergerKeepsRecordingsOnV1Server` (pełne pobranie bez kolekcji → nagranie, trasa, profil, ustawienia zostają) i `trackFetcherDownloadsMissingTracks`.
+- [x] **Step 2:** Implementacja; push → PASS.
+- [x] **Step 3: Commit** — `feat(sync): pobieranie nagran, tras, profili i ustawien jazd`
 
 ### Task 31: Przejścia trybów, blokady, sprzątanie i scenariusze odbioru = [PLAN-A] Task 30
 
