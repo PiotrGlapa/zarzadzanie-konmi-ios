@@ -91,3 +91,59 @@ public enum ConflictDiff {
         }
     }
 }
+
+/// Podsumowanie nagrania jazdy do porównania „Moja” / „Z programu” w konflikcie zastąpienia nagrania (dystans, czas, chody, przycięcie).
+/// Trasy nie porównujemy — ekran konfliktu pokazuje liczby, nie mapę (`RecordingConflictSummary` Androida).
+public struct RecordingConflictSummary: Hashable, Sendable {
+    public let version: Int
+    public let distanceMeters: Int
+    public let totalSeconds: Int
+    public let walkSeconds: Int
+    public let trotSeconds: Int
+    public let canterSeconds: Int
+    public let trimmedStartSeconds: Int
+    public let trimmedEndSeconds: Int
+
+    public init(_ recording: Recording) {
+        version = recording.version
+        distanceMeters = recording.distanceMeters
+        totalSeconds = recording.totalSeconds
+        walkSeconds = recording.walkSeconds
+        trotSeconds = recording.trotSeconds
+        canterSeconds = recording.canterSeconds
+        trimmedStartSeconds = recording.trimmedStartSeconds
+        trimmedEndSeconds = recording.trimmedEndSeconds
+    }
+}
+
+/// Podsumowania obu stron konfliktu nagrania; `mine` `nil` przy usunięciu, `theirs` `nil`, gdy nagranie usunięto w programie.
+public struct RecordingConflictDiff: Hashable, Sendable {
+    public let mine: RecordingConflictSummary?
+    public let theirs: RecordingConflictSummary?
+
+    /// Nazwy pól podsumowania, którymi strony się różnią (do wyróżnienia na ekranie); puste, gdy brak którejś strony.
+    public var differing: [String] {
+        guard let a = mine, let b = theirs else { return [] }
+        var result: [String] = []
+        if a.distanceMeters != b.distanceMeters { result.append("distanceMeters") }
+        if a.totalSeconds != b.totalSeconds { result.append("totalSeconds") }
+        if a.walkSeconds != b.walkSeconds { result.append("walkSeconds") }
+        if a.trotSeconds != b.trotSeconds { result.append("trotSeconds") }
+        if a.canterSeconds != b.canterSeconds { result.append("canterSeconds") }
+        if a.trimmedStartSeconds != b.trimmedStartSeconds { result.append("trimmedStartSeconds") }
+        if a.trimmedEndSeconds != b.trimmedEndSeconds { result.append("trimmedEndSeconds") }
+        return result
+    }
+}
+
+public extension Conflict {
+    /// Podsumowania stron konfliktu dla nagrania jazdy; `nil` dla innych rodzajów rekordów.
+    var recordingDiff: RecordingConflictDiff? {
+        guard recordType == .trainingRecording else { return nil }
+        func summarize(_ text: String?) -> RecordingConflictSummary? {
+            guard let text, let record = try? RecordCodec.decode(.trainingRecording, from: text) as? LocalTrainingRecording else { return nil }
+            return RecordingConflictSummary(record.recording)
+        }
+        return RecordingConflictDiff(mine: summarize(mine), theirs: summarize(theirs))
+    }
+}

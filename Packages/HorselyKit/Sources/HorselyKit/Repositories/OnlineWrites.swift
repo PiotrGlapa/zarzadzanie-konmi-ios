@@ -16,6 +16,9 @@ enum OnlineWrites {
     struct Applied {
         var steps: [UndoStep] = []
         var operationIds: [String] = []
+        /// „Cofnij” jest możliwe. `false`, gdy usunięcie wycofało operacje z kolejki (z ich plikami) albo skasowało niewysłaną trasę nagrania —
+        /// przywrócenie wierszy nie przywróciłoby ich, więc wynik nie oferuje cofnięcia (FR-M-UI-05; Android nie cofa usunięcia online).
+        var undoable = true
     }
 
     static func apply(_ saved: RuleSaved, hint: OnlineHint, access: RecordAccess, now: Date, includePhoto: Bool = false) throws -> Applied {
@@ -23,6 +26,21 @@ enum OnlineWrites {
         let primary = saved.writes.first(where: \.primary)
         let deletedBatch = primary?.deletedAt != nil ? primary?.deletionBatchId : nil
         var rows: [StoredRecord] = []
+        if let deletedBatch, let primary {
+            // Rekordy usunięte razem z korzeniem (np. nagranie jazdy treningu): ich niewysłane operacje są zbędne — program usunie je razem
+            // z korzeniem — więc wypadają z kolejki, tak jak załączniki dodane w kolejce do usuwanego rekordu (`WriteService.delete` Androida).
+            // Operacje w drodze zostają (`drop` bierze tylko edytowalne).
+            let queue = try access.operations()
+            var dropped: [String] = []
+            for write in saved.writes where !write.primary && write.deletedAt != nil && write.deletionBatchId == deletedBatch {
+                dropped += OperationCoalescer.drop(type: write.record.recordType, recordId: write.record.id, queue: queue)
+            }
+            dropped += OperationCoalescer.dropAttachments(ownerId: primary.record.id, queue: queue)
+            if !dropped.isEmpty { applied.undoable = false }
+            for id in dropped {
+                try access.deleteOperation(id).files.forEach(OutboxProcessor.release)
+            }
+        }
         for write in saved.writes {
             let type = write.record.recordType
             let id = write.record.id
@@ -30,7 +48,11 @@ enum OnlineWrites {
             applied.steps.append(UndoStep(type: type, id: id, previous: previous))
             if write.deletedAt != nil {
                 // Usunięcie w trybie online: rekord (i zależne z tej samej partii) znika z telefonu; kosz prowadzi program.
-                if previous != nil && (write.primary || (deletedBatch != nil && write.deletionBatchId == deletedBatch)) { try access.deleteHard(type, id: id) }
+                if previous != nil && (write.primary || (deletedBatch != nil && write.deletionBatchId == deletedBatch)) {
+                    // Trasa niewysłanego nagrania istnieje tylko w telefonie — znika razem z wierszem, więc cofnięcie nie jest możliwe.
+                    if type == .trainingRecording, previous?.syncState.isUnsent == true, try access.track(recordingId: id) != nil { applied.undoable = false }
+                    try access.deleteHard(type, id: id)
+                }
                 if write.primary, let previous {
                     let base = previous.syncState.isUnsent ? previous.baseVersion : previous.version
                     if let operation = operation(.deleteRecord, record: write.record, previous: previous, baseVersion: base, access: access, now: now, includePhoto: includePhoto) {
@@ -72,7 +94,12 @@ enum OnlineWrites {
         case .completeReminder, .dismissReminder:
             payload = .object(["id": .string(record.id)])
         case .deleteRecord:
-            payload = record.recordType == .competitionStart ? .object(["competitionId": .string(record.parentId ?? "")]) : .object([:])
+            // Rodzic w adresie rekordu: zawody startu, trening nagrania jazdy.
+            if let key = RecordPaths.parentKey(record.recordType) {
+                payload = .object([key: .string(record.parentId ?? "")])
+            } else {
+                payload = .object([:])
+            }
         default:
             var body = ApiRecordMapping.input(record, includePhoto: includePhoto && kind.isUpdate)
             if record.recordType == .competitionStart, case var .object(fields) = body {
@@ -83,7 +110,7 @@ enum OnlineWrites {
         }
         let queue = (try? access.operations()) ?? []
         // Rekordy tworzone w kolejce, do których odwołuje się treść (koń, kontakt, zawody) — wysyłka czeka na nie.
-        let dependsOn = queue.filter { $0.kind.isCreate && $0.state.isUnsent && $0.recordId != record.id && ($0.recordId.map { payload.containsString($0) } ?? false) }.map(\.id)
+        let dependsOn = queue.filter { $0.createsRecord && $0.state.isUnsent && $0.recordId != record.id && ($0.recordId.map { payload.containsString($0) } ?? false) }.map(\.id)
         let horses = record.horseIds.compactMap { id -> HorseRef? in
             if record.recordType == .horse, let horse = record as? LocalHorse { return HorseRef(horse) }
             guard let row = try? access.get(.horse, id: id), let horse = try? row.record(as: LocalHorse.self) else { return nil }
@@ -117,11 +144,17 @@ enum OnlineWrites {
         case let .merge(merged):
             if try access.updateOperation(merged.id, expected: OutboxState.editable, { _ in merged }) != nil {
                 applied.operationIds.append(merged.id)
+                // Zmiana zlana z czekającą operacją (np. edycja treningu, którego `CreateTraining` jeszcze czeka, albo usunięcie, które ją
+                // nadpisało): cofnięcie skasowałoby CAŁĄ operację — razem z wcześniejszą zmianą, a przy utworzeniu z treningiem, którego
+                // nagranie i filmy z jazdy od niej zależą. Stanu operacji sprzed scalenia nie trzymamy, więc bez „Cofnij” (fala poprawek C1).
+                applied.undoable = false
             } else {
                 try access.enqueue(operation)
                 applied.operationIds.append(operation.id)
             }
         case let .cancel(removed):
+            // Utworzenie i usunięcie zniosły się — operacje znikają z kolejki, więc usunięcia nie da się cofnąć.
+            applied.undoable = false
             for id in removed {
                 let result = try access.deleteOperation(id, allowed: Set(OutboxState.allCases))
                 result.files.forEach(OutboxProcessor.release)
@@ -148,6 +181,9 @@ enum RecordLabels {
         case .training: "trening"
         case .reminder: "termin"
         case .attachment: "załącznik"
+        case .trainingRecording: "nagranie treningu"
+        case .horseRideProfile: "profil konia"
+        case .rideDefaults: "ustawienia jazdy"
         }
     }
 }

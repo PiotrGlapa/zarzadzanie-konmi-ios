@@ -3,7 +3,7 @@ import HorselyKit
 import SwiftUI
 
 /// Ustawienia (T131, FR-M-UST-00): w tej kolejności — „Połączenie z programem” (tylko online) · „Tryb pracy” · „Powiadomienia” ·
-/// „Blokada aplikacji” · „Dane” · „Wygląd”. „Kopia zapasowa” i „O aplikacji” są w menu „Więcej”.
+/// „Blokada aplikacji” · „Dane” · „Jazdy: chody i obciążenie” · „Wygląd”. „Kopia zapasowa” i „O aplikacji” są w menu „Więcej”.
 struct SettingsHubView: View {
     @Environment(AppEnvironment.self) private var environment
 
@@ -21,6 +21,8 @@ struct SettingsHubView: View {
                 .accessibilityIdentifier("settings-app-lock")
             NavigationLink(value: SettingsDestination.data) { Text("data_settings_title") }
                 .accessibilityIdentifier("settings-data")
+            NavigationLink(value: SettingsDestination.rides) { Text("ride_settings_title") }
+                .accessibilityIdentifier("settings-rides")
             NavigationLink(value: SettingsDestination.appearance) { Text("appearance_settings_title") }
                 .accessibilityIdentifier("settings-appearance")
         }
@@ -35,6 +37,7 @@ struct SettingsHubView: View {
             case .notifications: NotificationSettingsView()
             case .appLock: AppLockSettingsView()
             case .data: DataSettingsView()
+            case .rides: RideSettingsView()
             case .appearance: AppearanceSettingsView()
             case let .address(id): AddressEditView(addressId: id)
             }
@@ -48,6 +51,7 @@ enum SettingsDestination: Hashable {
     case notifications
     case appLock
     case data
+    case rides
     case appearance
     /// `nil` — nowy adres.
     case address(String?)
@@ -63,6 +67,10 @@ struct ConnectionSettingsView: View {
     @State private var checking: String?
     @State private var confirmDisconnect = false
     @State private var disconnected = false
+    /// Niezapisana jazda blokuje „Rozłącz” (Task 31): okno „Nie można teraz rozłączyć”.
+    @State private var disconnectBlocked: RideModeBlock?
+    /// „Rozłącz” nie powiodło się z innego powodu niż jazda — tryb się nie zmienił, użytkownik widzi błąd zamiast ciszy.
+    @State private var disconnectFailed = false
 
     var body: some View {
         List {
@@ -147,9 +155,19 @@ struct ConnectionSettingsView: View {
             Text(unsent > 0 ? tr("connection_disconnect_body") + "\n" + trPlural("connection_disconnect_queue_warning", unsent) : tr("connection_disconnect_body"))
         }
         .alert(tr("connection_disconnect"), isPresented: $disconnected) {
-            Button(tr("common_ok")) { Task { try? await environment.disconnect() } }
+            Button(tr("common_ok")) { Task { await completeDisconnect() } }
         } message: {
             Text("connection_disconnected_reminder")
+        }
+        .alert(tr("connection_disconnect"), isPresented: $disconnectFailed) {
+            Button(tr("common_ok")) {}
+        } message: {
+            Text(tr("work_mode_failed"))
+        }
+        .alert(tr(RideSessionGuard.titleKey(.disconnect) ?? ""), isPresented: Binding(get: { disconnectBlocked != nil }, set: { if !$0 { disconnectBlocked = nil } })) {
+            Button(tr("common_ok")) { disconnectBlocked = nil }
+        } message: {
+            Text(disconnectBlocked.map { tr(RideSessionGuard.messageKey($0, .disconnect)) } ?? "")
         }
     }
 
@@ -196,8 +214,26 @@ struct ConnectionSettingsView: View {
         }
     }
 
+    /// Po potwierdzeniu: niezapisana jazda — okno blokady (nic nie zostało ruszone), inaczej przypomnienie o unieważnieniu klucza.
     private func disconnect() {
-        disconnected = true
+        Task {
+            if let block = await environment.rideBlock() {
+                disconnectBlocked = block
+            } else {
+                disconnected = true
+            }
+        }
+    }
+
+    private func completeDisconnect() async {
+        do {
+            try await environment.disconnect()
+        } catch let error as RideBlockedError {
+            // Nagrywanie ruszyło między potwierdzeniem a „OK”: dane i połączenie bez zmian.
+            disconnectBlocked = error.block
+        } catch {
+            disconnectFailed = true
+        }
     }
 
     static func origin(_ address: ServerAddress) -> String {

@@ -17,10 +17,22 @@ public enum ApiRecordMapping {
     // MARK: API → rekord
 
     /// Odpowiedź API (`GET`, `PUT`, `POST`, `current` z `409`) jako rekord magazynu; `nil`, gdy treść nie jest rekordem tego rodzaju.
+    /// Profil jazd konia czyta się z odpowiedzi konia (`rideProfile`), nagranie — tylko gdy wołający dopisał `horseId` i `trainingDate`.
     /// - Parameter parentId: zawody startu, gdy odpowiedź ich nie niesie.
     public static func record(_ type: RecordType, from json: JSONValue, parentId: String? = nil) -> (any LocalRecord)? {
         guard case var .object(fields) = json else { return nil }
         switch type {
+        case .trainingRecording:
+            guard let horseId = fields["horseId"]?.stringValue, let date = fields["trainingDate"]?.stringValue, let trainingDate = LocalDate(date) else {
+                return nil
+            }
+            return decodeRecording(json, horseId: horseId, trainingDate: trainingDate)
+        case .horseRideProfile:
+            return rideProfileRecord(fromHorse: json)
+        case .rideDefaults:
+            // Liczby ze skalą zapisu, gdy `json` pochodzi z `parseKeepingScale` — `JSONDecoder` czytałby je przez `Double`.
+            guard let defaults = try? RideDefaults(json: json) else { return nil }
+            return defaults.toRecord()
         case .horse:
             if case let .object(finance)? = fields.removeValue(forKey: "finance") {
                 for key in financeKeys where fields[key] == nil { fields[key] = finance[key] ?? .null }
@@ -42,20 +54,52 @@ public enum ApiRecordMapping {
                     return .object(medication)
                 })
             }
+        case .attachment:
+            // Załącznik z programu może nie mieć `updatedAt` ani `version` (DTO ma tylko `createdAt`) — jak `Attachment.toRecord(version = 1,
+            // updatedAt = createdAt)` Androida; wersja 0 psułaby eksport (schemat 1.6 wymaga `version >= 1`).
+            if fields["updatedAt"] == nil || fields["updatedAt"] == .null { fields["updatedAt"] = fields["createdAt"] ?? .null }
+            if fields["version"] == nil || fields["version"] == .null { fields["version"] = .number(1) }
         case .competitionStart:
             if let parentId, fields["competitionId"] == nil || fields["competitionId"] == .null { fields["competitionId"] = .string(parentId) }
         default:
             break
         }
-        guard let data = try? JSONValue.object(fields).data() else { return nil }
+        // Załącznik: współrzędne zachowują skalę zapisu (`52.2297000`), a `JSONEncoder` jej nie gwarantuje — treść idzie tekstem ze skalą.
+        let body = JSONValue.object(fields)
+        guard let data = type == .attachment ? Data(body.textKeepingScale().utf8) : (try? body.data()) else { return nil }
         return try? RecordCodec.decode(type, from: data)
+    }
+
+    /// Nagranie jazdy z odpowiedzi serwera; koń i data treningu (kolumny magazynu) pochodzą z treningu, bo `RecordingDto` ich nie niesie.
+    /// Punkty trasy (`trackData`) nie wchodzą do rekordu. `nil`, gdy treść nie jest nagraniem.
+    public static func decodeRecording(_ json: JSONValue, horseId: String, trainingDate: LocalDate) -> LocalTrainingRecording? {
+        guard let recording = try? Recording(json: json) else { return nil }
+        return recording.toRecord(horseId: horseId, trainingDate: trainingDate)
+    }
+
+    /// Własne parametry jazd konia jako osobny rekord (`toRideProfileRecord` z Androida); `nil`, gdy odpowiedź konia nie niesie
+    /// `rideProfile` (serwer 2.x, `/api/v1`). Wersja i czasy — konia.
+    public static func rideProfileRecord(fromHorse json: JSONValue) -> LocalHorseRideProfile? {
+        guard case let .object(fields) = json, let horseId = fields["id"]?.stringValue,
+              let profileJSON = fields["rideProfile"], case .object = profileJSON, let profile = try? RideProfile(json: profileJSON),
+              let createdText = fields["createdAt"]?.stringValue, let createdAt = LocalDateTime(createdText),
+              let updatedText = fields["updatedAt"]?.stringValue, let updatedAt = LocalDateTime(updatedText) else { return nil }
+        return LocalHorseRideProfile(horseId: horseId, profile: profile, createdAt: createdAt, updatedAt: updatedAt, version: fields["version"]?.intValue ?? 0)
+    }
+
+    /// `recordingSummary` treningu z odpowiedzi `/api/v3` (pole tylko modelu API — rekord treningu go nie ma, decyzja A4);
+    /// `nil` dla treningu bez nagrania i odpowiedzi `/api/v1`.
+    public static func recordingSummary(ofTraining json: JSONValue) -> RecordingSummary? {
+        guard let summary = json["recordingSummary"], case .object = summary, let data = try? summary.data() else { return nil }
+        return try? JSONDecoder().decode(RecordingSummary.self, from: data)
     }
 
     // MARK: Rekord → treść żądania
 
     /// Treść `POST`/`PUT` z rekordu magazynu. Koń: `includeFinance = false` pomija kwoty (zmiana innych pól nie rusza kwot),
-    /// `includePhoto` — `photoAttachmentId` tylko dla programu z możliwością `horsePhotoField` i tylko w `PUT`.
-    public static func input(_ record: some LocalRecord, includeFinance: Bool = true, includePhoto: Bool = false) -> JSONValue {
+    /// `includePhoto` — `photoAttachmentId` tylko dla programu z możliwością `horsePhotoField` i tylko w `PUT`,
+    /// `rideProfile` — profil jazd (`/api/v3`); `nil` pomija pole (bez zmian po stronie serwera), pusty profil = wszystko dziedziczy.
+    public static func input(_ record: some LocalRecord, includeFinance: Bool = true, includePhoto: Bool = false, rideProfile: RideProfile? = nil) -> JSONValue {
         guard let data = try? RecordCodec.encode(record), case var .object(fields)? = try? JSONValue.parse(data) else { return .object([:]) }
         for key in audit { fields.removeValue(forKey: key) }
         for key in readOnly[record.recordType] ?? [] { fields.removeValue(forKey: key) }
@@ -65,6 +109,7 @@ public enum ApiRecordMapping {
             for key in financeKeys { finance[key] = fields.removeValue(forKey: key) ?? .null }
             if includeFinance { fields["finance"] = .object(finance) }
             if !includePhoto { fields.removeValue(forKey: "photoAttachmentId") }
+            if let rideProfile { fields["rideProfile"] = rideProfile.toJSON() }
         case .training:
             var coaching: [String: JSONValue] = [:]
             for key in coachingKeys { coaching[key] = fields.removeValue(forKey: key) ?? .null }
@@ -88,24 +133,55 @@ public enum ApiRecordMapping {
     }
 }
 
-/// Ścieżki zasobów programu (`/api/v1/…`) dla rekordów, które aplikacja zmienia i usuwa (`RecordPaths.kt`). Start zawodów leży
-/// pod zawodami — potrzebny jest ich `id` (pole `competitionId` w treści operacji).
+/// Ścieżki zasobów programu (`/api/v1/…`, od 3.0 przy `apiV3` — `/api/v3/…`) dla rekordów, które aplikacja zmienia i usuwa
+/// (`RecordPaths.kt`). Start zawodów leży pod zawodami, a nagranie jazdy pod treningiem — potrzebny jest `id` rodzica; niesie go
+/// treść operacji w polu `parentKey` (`competitionId`, `trainingId`).
 public enum RecordPaths {
     static let collections: [RecordType: String] = [
         .horse: "horses", .contact: "contacts", .vetVisit: "vet-visits", .farrierVisit: "farrier-visits", .physioVisit: "physio-visits",
         .specialistVisit: "specialist-visits", .competition: "competitions", .purchase: "purchases", .note: "notes", .training: "trainings",
         .reminder: "reminders", .attachment: "attachments",
+        // Parametry jazd konia to część zasobu konia (`rideProfile` w `HorseInput`), więc ścieżka jest ta sama.
+        .horseRideProfile: "horses",
     ]
 
-    /// Ścieżka rekordu; `nil` dla rodzaju bez zapisu w API albo startu bez zawodów.
+    /// Ścieżka ustawień domyślnych jazd (jeden zasób, bez `id`).
+    public static let rideDefaults = "settings/ride-defaults"
+
+    /// Pole treści operacji z `id` rodzica rekordu: zawody startu, trening nagrania; `nil` dla rodzajów bez rodzica w adresie.
+    public static func parentKey(_ type: RecordType?) -> String? {
+        switch type {
+        case .competitionStart?: "competitionId"
+        case .trainingRecording?: "trainingId"
+        default: nil
+        }
+    }
+
+    /// `id` rodzica z treści operacji (`competitionId` startu, `trainingId` nagrania).
+    public static func parentId(_ type: RecordType?, payload: JSONValue) -> String? {
+        payload[parentKey(type) ?? "competitionId"]?.stringValue
+    }
+
+    /// `trainings/{trainingId}/recording` — jedno nagranie na trening, więc `id` nagrania nie wchodzi do adresu.
+    public static func recording(trainingId: String) -> String { "trainings/\(trainingId)/recording" }
+
+    /// Ścieżka rekordu; `nil` dla rodzaju bez zapisu w API albo rekordu bez rodzica w adresie (start bez zawodów, nagranie bez treningu).
     public static func item(_ type: RecordType, id: String, parentId: String? = nil) -> String? {
-        if type == .competitionStart { return parentId.map { "competitions/\($0)/starts/\(id)" } }
-        return collections[type].map { "\($0)/\(id)" }
+        switch type {
+        case .competitionStart: return parentId.map { "competitions/\($0)/starts/\(id)" }
+        case .trainingRecording: return parentId.map { recording(trainingId: $0) }
+        case .rideDefaults: return id == LocalRideDefaults.ID ? rideDefaults : nil
+        default: return collections[type].map { "\($0)/\(id)" }
+        }
     }
 
     public static func create(_ type: RecordType, parentId: String? = nil) -> String? {
-        if type == .competitionStart { return parentId.map { "competitions/\($0)/starts" } }
-        return collections[type]
+        switch type {
+        case .competitionStart: return parentId.map { "competitions/\($0)/starts" }
+        case .trainingRecording: return parentId.map { recording(trainingId: $0) }
+        case .rideDefaults, .horseRideProfile: return nil
+        default: return collections[type]
+        }
     }
 
     /// Czy aplikacja zapisuje ten rodzaj rekordu w programie (słowniki — nie, zakres 1.x).

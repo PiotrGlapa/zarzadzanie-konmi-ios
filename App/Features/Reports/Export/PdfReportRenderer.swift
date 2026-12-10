@@ -1,4 +1,5 @@
 import HorselyCore
+import HorselyKit
 import SwiftUI
 import UIKit
 
@@ -131,6 +132,8 @@ struct ReportExportMenu: View {
     let fromMemory: Bool
     let fetchedAt: Date?
     let charts: [ChartImage]
+    /// Osobna tabela dla PDF, gdy różni się od CSV (np. „Analiza jazd”: pozostałe sekcje jako uwagi pod tabelą).
+    var pdfTable: TabularReport?
 
     @State private var file: ExportedFile?
     @State private var saving: ExportedFile?
@@ -164,8 +167,8 @@ struct ReportExportMenu: View {
 
     private func export(pdf: Bool) {
         guard let table else { return }
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("horsely-export", isDirectory: true)
-        try? FileManager.default.removeItem(at: directory)
+        let directory = ExportDirectory.url
+        ExportDirectory.clear()
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let url = directory.appendingPathComponent(fileName + (pdf ? ".pdf" : ".csv"))
         let data: Data
@@ -173,7 +176,7 @@ struct ReportExportMenu: View {
             let stamp = fetchedAt.map { ConnectionTexts.stamp($0) ?? "" } ?? ""
             let dataLine = fromMemory ? "Dane z pamięci telefonu, pobrane \(stamp)" : "Dane z: \(stamp)"
             let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-            data = PdfReportRenderer.render(table, filterLines: filterLines, dataLine: dataLine, charts: charts, appVersion: version)
+            data = PdfReportRenderer.render(pdfTable ?? table, filterLines: filterLines, dataLine: dataLine, charts: charts, appVersion: version)
         } else {
             data = CsvReportWriter.write(table)
         }

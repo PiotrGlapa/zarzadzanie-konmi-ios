@@ -156,7 +156,7 @@ struct CompetitionDetailView: View {
             EntryFormView(model: model) { saved, _ in
                 Task {
                     let text = await environment.messageAfterSave(saved, edited: true)
-                    environment.router.banner = BannerMessage(text: text) { Task { try? await environment.entries.undo(saved.undo) } }
+                    environment.router.banner = BannerMessage(text: text, saved: saved, entries: environment.entries)
                 }
             }
             .environment(environment)
@@ -244,7 +244,7 @@ struct CompetitionDetailView: View {
         Task {
             switch try? await environment.entries.delete(.competition, id: competitionId) {
             case let .saved(saved)?:
-                environment.router.banner = BannerMessage(text: tr("competitions_deleted")) { Task { try? await environment.entries.undo(saved.undo) } }
+                environment.router.banner = BannerMessage(text: tr("competitions_deleted"), saved: saved, entries: environment.entries)
                 dismiss()
             case let .rejected(problem)?:
                 message = problem.message

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import HorselyCore
 
@@ -245,12 +246,13 @@ public actor OutboxProcessor {
         let all = await operations()
         let byId = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let moment = now()
+        let program = await capabilities()
         return all.first { op in
-            op.state == .pending && !skipped.contains(op.id) && (only?.contains(op.id) ?? true)
+            op.state == .pending && !op.waitsForProgramUpdate(program) && !skipped.contains(op.id) && (only?.contains(op.id) ?? true)
                 && (op.nextAttemptAt.map { $0 <= moment } ?? true)
                 && op.dependsOn.allSatisfy { byId[$0]?.state == .sent }
-                // Zmiany tego samego rekordu wychodzą po kolei.
-                && !all.contains { $0.sequence < op.sequence && $0.state.isUnsent && $0.sameRecord(as: op) }
+                // Zmiany tego samego zasobu programu (rekord; koń i jego parametry jazd) wychodzą po kolei.
+                && !all.contains { $0.sequence < op.sequence && $0.state.isUnsent && $0.sameResource(as: op) }
                 // Operacje zależne od rekordu w konflikcie czekają na rozstrzygnięcie.
                 && !all.contains { blocked in
                     blocked.state == .conflict && blocked.id != op.id && blocked.recordId.map { op.payload.containsString($0) } == true
@@ -265,6 +267,7 @@ public actor OutboxProcessor {
         guard let resolved = await resolve(op) else {
             return await fix(op, ApiProblem(title: "Operacja zależy od rekordu, którego już nie ma w kolejce"), from: [.pending])
         }
+        if op.kind.isRecordingPut { return await sendRecording(op, resolved: resolved) }
         if op.kind.isChange { return await sendChange(op, resolved: resolved) }
         let attachment = op.kind == .createAttachment ? await file(op.id) : nil
         if op.kind == .createAttachment && (attachment == nil || !FileManager.default.fileExists(atPath: attachment!.path)) {
@@ -290,9 +293,140 @@ public actor OutboxProcessor {
         return await handleResult(sending, result)
     }
 
+    // MARK: Nagranie jazdy (3.0)
+
+    private struct RecordingToSend: Sendable {
+        let record: LocalTrainingRecording
+        let track: StoredTrack
+    }
+
+    /// `PUT trainings/{trainingId}/recording`: utworzenie bez `If-Match` albo zastąpienie z wersją bazową. Treść (`RecordingInput` z `trackData`
+    /// w base64, liczby ze skalą zapisu) składa się w chwili wysyłki z wiersza nagrania i trasy w magazynie (decyzja A4).
+    private func sendRecording(_ candidate: OutboxOperation, resolved: OutboxOperation) async -> Step {
+        guard let recordId = resolved.recordId, let trainingId = RecordPaths.parentId(.trainingRecording, payload: resolved.payload) else {
+            return await fix(candidate, ApiProblem(title: "Nie można ustalić nagrania do wysłania"), from: [.pending])
+        }
+        let loaded = try? await store.read { access -> RecordingToSend? in
+            guard let row = try access.get(.trainingRecording, id: recordId), !row.isDeleted,
+                  let record = try row.record(as: LocalTrainingRecording.self), let track = try access.track(recordingId: recordId)
+            else { return nil }
+            return RecordingToSend(record: record, track: track)
+        }
+        guard let loaded else {
+            return await fix(candidate, ApiProblem(title: "Brak nagrania lub jego trasy w telefonie"), from: [.pending])
+        }
+        let expected = candidate.updatedAt
+        let moment = now()
+        guard let sending = try? await store.writeQuietly({ try $0.markSending(candidate.id, countBefore: nil, expectedUpdatedAt: expected, now: moment) }) else { return .next }
+        var op = sending
+        op.payload = resolved.payload
+        op.recordId = recordId
+        var recording = loaded.record.recording
+        recording.trainingId = trainingId
+        let body = Data(recording.toInput(trackData: loaded.track.data.base64EncodedString()).textKeepingScale().utf8)
+        let key: String? = await capabilities().idempotencyKey ? Self.recordingKey(op.id, ifMatch: op.baseVersion, body: body) : nil
+        let request = ApiRequest(
+            .put, RecordPaths.recording(trainingId: trainingId), body: body, contentType: "application/json; charset=utf-8", ifMatch: op.baseVersion,
+            idempotencyKey: key
+        )
+        switch await client.execute(request) {
+        case let .success(response):
+            let json = response.scaledJSON ?? response.json
+            try? await reconciler.recordingPut(op, response: json)
+            await markSent(op, resultId: json?["id"]?.stringValue ?? recordId)
+            return .next
+        case let .failure(failure):
+            switch failure {
+            case let .conflict(problem):
+                if problem.isIdempotencyKeyInProgress { return await backoff(op) }
+                if problem.conflictReason == .versionMismatch { return await recordingConflict(op, current: problem.current) }
+                return await fix(op, problem.withKnownMessage())
+            case let .validationFailed(problem):
+                // Utworzenie, a nagranie już jest (ponowienie bez klucza, drugie urządzenie): serwer żąda wersji — porównujemy z tym, co ma.
+                if op.baseVersion == nil, problem.errors.keys.contains(where: { $0.caseInsensitiveCompare("version") == .orderedSame }) {
+                    return await recordingConflict(op, current: nil)
+                }
+                return await fix(op, problem)
+            case let .notFound(problem):
+                if op.baseVersion != nil { return await found(op, await detector.editDelete(op)) }
+                return await fix(op, problem.withDefaultTitle("Trening został usunięty w międzyczasie"))
+            case let .payloadTooLarge(problem):
+                return await fix(op, problem.withDefaultTitle("Trasa jest za duża (najwięcej 5 MB)"))
+            case let .unsupportedMediaType(p), let .forbidden(p), let .unprocessable(p):
+                return await fix(op, p)
+            // Zastąpienie i utworzenie z kluczem są idempotentne: po zerwaniu wysyłamy ponownie z tym samym kluczem.
+            case .network, .badResponse:
+                return await backoff(op)
+            case let .serverError(status, problem):
+                return status >= 500 ? await backoff(op) : await fix(op, problem)
+            default:
+                return await handleFailure(op, failure, from: [.sending])
+            }
+        }
+    }
+
+    /// `Idempotency-Key` (`^[A-Za-z0-9_-]{8,64}$`): `id` operacji i 16 znaków skrótu SHA-256 treści żądania wraz z `If-Match`. Ponowienie
+    /// bez zmian niesie ten sam klucz (program odtwarza zapamiętaną odpowiedź), a treść zmieniona po zlaniu edycji z czekającą operacją —
+    /// nowy, bo ten sam klucz z inną treścią kończyłby się `422 idempotency-key-reused`.
+    static func recordingKey(_ operationId: String, ifMatch: Int?, body: Data) -> String {
+        var hasher = SHA256()
+        hasher.update(data: Data((ifMatch.map { "\"\($0)\"" } ?? "").utf8))
+        hasher.update(data: body)
+        let hex = hasher.finalize().prefix(8).map { String(format: "%02x", $0) }.joined()
+        return "\(operationId)-\(hex)"
+    }
+
+    /// `409` na nagraniu: `current` z odpowiedzi (bez trasy) albo — gdy go nie ma — nagranie pobrane z programu. Gdy różnią się tylko pola
+    /// pogody, kolejka sama bierze rekord z programu, wstawia moją pogodę i ponawia bez pytania użytkownika (decyzja A9); inaczej to zwykły
+    /// konflikt zmiana–zmiana (z podsumowaniami do porównania, `Conflict.recordingDiff`).
+    private func recordingConflict(_ op: OutboxOperation, current: JSONValue?) async -> Step {
+        let theirs: JSONValue
+        if let current, current != .null {
+            theirs = current.withoutTrack()
+        } else {
+            switch await detector.fetch(op) {
+            case let .record(json): theirs = json
+            case .gone: return await found(op, await detector.editDelete(op))
+            case let .failed(failure): return await handleFailure(op, failure, from: [.sending])
+            }
+        }
+        if await retryWithWeather(op, theirs: theirs) { return .next }
+        return await found(op, await detector.editEdit(op, current: theirs))
+    }
+
+    /// A9: różnica tylko w pogodzie → rekord z programu + moja pogoda, nowa wersja bazowa, operacja znów `Pending`. `false`, gdy to nie ten przypadek.
+    private func retryWithWeather(_ op: OutboxOperation, theirs: JSONValue) async -> Bool {
+        guard let recordId = op.recordId, let base = op.baseVersion, let theirsVersion = theirs["version"]?.intValue, theirsVersion != base,
+              await detector.differsOnlyIn(op, theirs: theirs, ignored: Recording.weatherFields)
+        else { return false }
+        let moment = now()
+        let moved = try? await store.write { access -> Bool in
+            guard let row = try access.get(.trainingRecording, id: recordId), !row.isDeleted,
+                  let mine = try row.record(as: LocalTrainingRecording.self),
+                  var merged = try RecordReconciler.recording(access, from: theirs, trainingId: mine.recording.trainingId)
+            else { return false }
+            merged.recording = merged.recording.withWeather(of: mine.recording)
+            let updated = try access.updateOperation(op.id, expected: [.sending]) { current in
+                var next = current
+                next.state = .pending
+                next.baseVersion = theirsVersion
+                next.problem = nil
+                next.attempts = 0
+                next.nextAttemptAt = nil
+                next.updatedAt = moment
+                return next
+            }
+            guard updated != nil else { return false }
+            try access.upsert([try StoredRecord.of(merged, syncState: .pending, baseVersion: theirsVersion, dateKey: row.dateKey)])
+            return true
+        }
+        if moved == true { log("kolejka: pogoda nagrania uzupełniona po konflikcie wersji") }
+        return moved == true
+    }
+
     private func sendChange(_ candidate: OutboxOperation, resolved: OutboxOperation) async -> Step {
         guard let type = resolved.recordType, let recordId = resolved.recordId,
-              let path = RecordPaths.item(type, id: recordId, parentId: resolved.text("competitionId"))
+              let path = RecordPaths.item(type, id: recordId, parentId: RecordPaths.parentId(type, payload: resolved.payload))
         else { return await fix(candidate, ApiProblem(title: "Nie można ustalić adresu rekordu w programie"), from: [.pending]) }
         let expected = candidate.updatedAt
         let moment = now()
@@ -303,18 +437,23 @@ public actor OutboxProcessor {
         return op.kind.isDelete ? await sendDelete(op, path: path) : await sendUpdate(op, path: path)
     }
 
-    private func sendUpdate(_ op: OutboxOperation, path: String) async -> Step {
+    private func sendUpdate(_ sending: OutboxOperation, path: String) async -> Step {
+        let op = await withFreshHorse(sending)
         guard let base = op.baseVersion else { return await fix(op, ApiProblem(title: "Brak wersji rekordu z programu — zmiana nie może być wysłana")) }
         let body = op.payload.removing("competitionId")
         switch await client.execute(.json(.put, path, body, ifMatch: base)) {
         case let .success(response):
-            try? await reconciler.updated(op, response: response.json)
+            // Ustawienia i parametry jazd ze skalą zapisu liczb (`2.50`) — jak w Androidzie.
+            let scaled = op.recordType == .rideDefaults || op.recordType == .horseRideProfile
+            try? await reconciler.updated(op, response: scaled ? response.scaledJSON : response.json)
             await markSent(op, resultId: op.recordId)
             return .next
         case let .failure(failure):
             switch failure {
             case let .conflict(problem):
-                return problem.conflictReason == .versionMismatch ? await found(op, await detector.editEdit(op, current: problem.current)) : await fix(op, problem)
+                guard problem.conflictReason == .versionMismatch else { return await fix(op, problem.withKnownMessage()) }
+                if op.kind == .putHorseRideProfile { return await rideProfileMismatch(op, current: problem.current) }
+                return await found(op, await detector.editEdit(op, current: problem.current))
             case .notFound:
                 return await found(op, await detector.editDelete(op))
             case let .validationFailed(p), let .payloadTooLarge(p), let .unsupportedMediaType(p), let .forbidden(p), let .unprocessable(p):
@@ -327,6 +466,60 @@ public actor OutboxProcessor {
                 return await handleFailure(op, failure, from: [.sending])
             }
         }
+    }
+
+    // MARK: Parametry jazd konia (3.0)
+
+    /// Zapis parametrów jazd niesie pełny `HorseInput` (decyzja A5), więc część „koń” składamy z wiersza konia w chwili wysyłki — z tym,
+    /// co wiersz ma teraz (zmiany konia z kolejki, odświeżenie z programu, rekord z `409`). Profil zostaje z operacji; zdjęcia i kwot ta
+    /// operacja nie rusza. Inne operacje — bez zmian.
+    private func withFreshHorse(_ op: OutboxOperation) async -> OutboxOperation {
+        guard op.kind == .putHorseRideProfile, let horseId = op.recordId, let row = try? await store.get(.horse, id: horseId), !row.isDeleted,
+              let horse = try? row.record(as: LocalHorse.self) else { return op }
+        let profile = op.payload["rideProfile"].flatMap { try? RideProfile(json: $0) } ?? RideProfile()
+        var next = op
+        next.payload = ApiRecordMapping.input(horse, includeFinance: false, includePhoto: false, rideProfile: profile)
+        return next
+    }
+
+    /// `409` (wersja) na zapisie parametrów jazd: `current` bywa koniem bez `rideProfile` — wtedy konia czytamy z programu. Gdy program
+    /// zmienił tylko inne pola konia, zapis ponawia się sam; inaczej konflikt „zmiana–zmiana”.
+    private func rideProfileMismatch(_ op: OutboxOperation, current: JSONValue?) async -> Step {
+        var theirs = current?["rideProfile"] == nil ? nil : current
+        if theirs == nil, case let .record(json) = await detector.fetch(op) { theirs = json }
+        theirs = theirs ?? current
+        if let horseId = op.recordId { try? await reconciler.horseRefreshed(horseId, current: theirs) }
+        if await retryProfileOnNewHorseVersion(op, current: theirs) { return .next }
+        return await found(op, await detector.editEdit(op, current: theirs))
+    }
+
+    /// Program zmienił tylko inne pola konia (jego profil jest ten sam, który koń miał przed moją zmianą — `rideProfileBaseKey`): zapis
+    /// wraca do kolejki z nową wersją konia bez pytania użytkownika. `false` — profil w programie też się zmienił (albo nie wiadomo, co
+    /// było przed moją zmianą) albo koń ma własne niewysłane zmiany (ciche ponowienie nadpisałoby zmianę z programu bez konfliktu).
+    private func retryProfileOnNewHorseVersion(_ op: OutboxOperation, current: JSONValue?) async -> Bool {
+        guard let horseId = op.recordId, let theirs = current, let version = theirs["version"]?.intValue, version != op.baseVersion,
+              let value = theirs["rideProfile"], case .object = value, let theirProfile = try? RideProfile(json: value) else { return false }
+        let moment = now()
+        let moved = try? await store.writeQuietly { access -> Bool in
+            guard let row = try access.get(.horse, id: horseId), !row.isDeleted, row.syncState == .synced else { return false }
+            let queue = try access.operations()
+            if queue.contains(where: { $0.id != op.id && $0.recordType == .horse && $0.recordId == horseId && $0.state.isUnsent }) { return false }
+            guard let text = try access.meta(OperationFactory.rideProfileBaseKey(horseId)),
+                  let base = try? RideProfile(json: JSONValue.parseKeepingScale(text)), theirProfile.sameValues(base) else { return false }
+            let updated = try access.updateOperation(op.id, expected: [.sending]) { current in
+                var next = current
+                next.state = .pending
+                next.baseVersion = version
+                next.problem = nil
+                next.attempts = 0
+                next.nextAttemptAt = nil
+                next.updatedAt = moment
+                return next
+            }
+            return updated != nil
+        }
+        if moved == true { log("kolejka: parametry jazd konia ponowione po zmianie innych pól konia w programie") }
+        return moved == true
     }
 
     private func sendDelete(_ op: OutboxOperation, path: String) async -> Step {
@@ -431,15 +624,15 @@ public actor OutboxProcessor {
             guard let file else { return .failure(.badResponse) }
             let upload: URL
             do {
-                upload = try MultipartBody.write(fields: [("ownerType", op.text("ownerType") ?? ""), ("ownerId", op.text("ownerId") ?? "")]
-                    + (file.description.map { [("description", $0)] } ?? []), file: file)
+                upload = try MultipartBody.write(fields: Self.attachmentFields(op, file: file), file: file, thumbnail: Self.thumbnail(of: file))
             } catch {
                 return .failure(.badResponse)
             }
             defer { try? FileManager.default.removeItem(at: upload) }
             let request = ApiRequest(.post, "attachments", contentType: "multipart/form-data; boundary=\(MultipartBody.boundary)", bodyFile: upload, idempotencyKey: key, forFile: true)
             return await client.execute(request, progress: Self.progress(uploadProgress, operationId: op.id)).map { response in
-                let json = response.json
+                // Współrzędne załącznika zachowują skalę zapisu (7 miejsc) — bez pośrednictwa `Double`.
+                let json = response.scaledJSON ?? response.json
                 let first = json?.arrayValue?.first ?? json
                 return (first?["id"]?.stringValue, first)
             }
@@ -456,6 +649,28 @@ public actor OutboxProcessor {
                 return (first?["id"]?.stringValue ?? response.location.map { String($0.split(separator: "/").last ?? "") }, json)
             }
         }
+    }
+
+    /// Pola tekstowe żądania `POST attachments`: właściciel i opis, a od 3.0 chwila (`Instant.toString()`) i miejsce wykonania pliku
+    /// (współrzędne z 7 miejscami po przecinku, HALF_UP). Brak metadanych — brak części.
+    static func attachmentFields(_ op: OutboxOperation, file: OutboxFile) -> [(String, String)] {
+        var fields = [("ownerType", op.text("ownerType") ?? ""), ("ownerId", op.text("ownerId") ?? "")]
+        if let description = file.description { fields.append(("description", description)) }
+        if let capturedAt = file.capturedAt { fields.append(("capturedAt", InstantText.format(capturedAt))) }
+        if let latitude = file.latitude { fields.append(("latitude", DecimalText.coordinateText(latitude))) }
+        if let longitude = file.longitude { fields.append(("longitude", DecimalText.coordinateText(longitude))) }
+        return fields
+    }
+
+    private static let jpegSignature: [UInt8] = [0xFF, 0xD8, 0xFF]
+
+    /// Miniatura filmu jako część `thumbnail`. Jest dodatkiem: brak pliku, rozmiar ponad 1 MB albo plik, który nie jest JPEG-iem
+    /// (sygnatura `FF D8 FF`), pomija miniaturę, zamiast zatrzymywać wysyłkę filmu — program odrzuciłby cały załącznik z błędem `400`.
+    static func thumbnail(of file: OutboxFile) -> (name: String, data: Data)? {
+        guard let path = file.thumbnailPath, let data = FileManager.default.contents(atPath: path),
+              !data.isEmpty, Int64(data.count) <= OutboxFile.maxThumbnailBytes, data.starts(with: jpegSignature)
+        else { return nil }
+        return ((path as NSString).lastPathComponent, data)
     }
 
     private func handleResult(_ op: OutboxOperation, _ result: Result<(id: String?, json: JSONValue?), ApiFailure>) async -> Step {
@@ -609,7 +824,7 @@ public actor OutboxProcessor {
     }
 
     static func release(_ file: OutboxFile) {
-        try? FileManager.default.removeItem(atPath: file.path)
+        file.deleteFiles()
     }
 
     // MARK: Wynik nieznany: licznik przed i po
@@ -629,8 +844,8 @@ public actor OutboxProcessor {
 
     /// Ustala, czy operacja o nieznanym wyniku dotarła do programu: więcej pasujących rekordów niż przed wysyłką → `Sent`.
     private func reconcile(_ op: OutboxOperation) async -> Step {
-        // Zmiana i usunięcie są idempotentne co do skutku: po wyniku nieznanym wysyłamy ponownie.
-        if op.kind.isChange {
+        // Zmiana, usunięcie i nagranie jazdy (`PUT`) są idempotentne co do skutku: po wyniku nieznanym wysyłamy ponownie.
+        if op.kind.isChange || op.kind.isRecordingPut {
             let moment = now()
             _ = try? await store.writeQuietly { access in
                 try access.updateOperation(op.id, expected: [.unknown]) { current in
@@ -705,7 +920,7 @@ public actor OutboxProcessor {
     private func reconcileFound(_ op: OutboxOperation, serverId: String?) async {
         guard op.kind.isCreate, let type = op.recordType, let serverId else { return }
         var json: JSONValue?
-        if let path = RecordPaths.item(type, id: serverId, parentId: op.text("competitionId")), case let .success(response) = await client.get(path) {
+        if let path = RecordPaths.item(type, id: serverId, parentId: RecordPaths.parentId(type, payload: op.payload)), case let .success(response) = await client.get(path) {
             json = response.json
         }
         try? await reconciler.created(op, response: json, serverId: serverId)
@@ -773,7 +988,7 @@ extension OperationCoalescer {
 enum MultipartBody {
     static let boundary = "HorselyBoundary7d1c9a"
 
-    static func write(fields: [(String, String)], file: OutboxFile) throws -> URL {
+    static func write(fields: [(String, String)], file: OutboxFile, thumbnail: (name: String, data: Data)? = nil) throws -> URL {
         let target = FileManager.default.temporaryDirectory.appendingPathComponent("horsely-upload-\(UUID().uuidString)")
         FileManager.default.createFile(atPath: target.path, contents: nil)
         let handle = try FileHandle(forWritingTo: target)
@@ -789,7 +1004,14 @@ enum MultipartBody {
         while let chunk = try source.read(upToCount: 1 << 20), !chunk.isEmpty {
             try handle.write(contentsOf: chunk)
         }
-        try text("\r\n--\(boundary)--\r\n")
+        try text("\r\n")
+        if let thumbnail {
+            let name = thumbnail.name.replacingOccurrences(of: "\"", with: "")
+            try text("--\(boundary)\r\nContent-Disposition: form-data; name=\"thumbnail\"; filename=\"\(name)\"\r\nContent-Type: image/jpeg\r\n\r\n")
+            try handle.write(contentsOf: thumbnail.data)
+            try text("\r\n")
+        }
+        try text("--\(boundary)--\r\n")
         return target
     }
 }

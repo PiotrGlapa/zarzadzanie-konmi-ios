@@ -2,28 +2,30 @@
 
 | | |
 |---|---|
-| **Wersja dokumentu** | 1.6 (2026-11-05) — powiadomienia push z serwera w trybie z serwerem (wersja aplikacji 2.1.0, jak Android 2.1.0): sekcje [4.9a](#49a-powiadomienia-z-serwera-psh-wersja-210), [9.2](#92-zgody-i-opisy-w-infoplist), [9.9](#99-powiadomienia-push-z-serwera-wersja-210), [10](#10-poza-zakresem); szczegóły `specs/003-push-z-serwera/`. Wersja 1.5 (2026-10-15) — decyzje z sesji wyjaśniającej 2026-10-15: dystrybucja wyłącznie przez TestFlight (testerzy wewnętrzni), iPhone 15 Pro jako urządzenie docelowe i iOS 18+, natywne komponenty iOS z ikonami Material jak na Androidzie, kopia zapasowa wymienna z Androidem, rdzeń przepisany w Swift, XcodeGen, budowanie w GitHub Actions bez Maca, testy migawkowe, szybkie akcje / udostępnianie / import kontaktu jako MUST (9.1, 9.5–9.8). Wersja 1.4 (2026-10-15) — uzupełniona tak, by sama opisywała pełny zakres aplikacji na Androida **2.0.1** (bez odwołań do dokumentów, których nie ma w repozytorium iOS): zakres 1.1 (stabilny stan połączenia, działy, ikony), 1.2 (wygląd i poprawki), 2.0 (tryby pracy, pełna praca offline, kosz, słowniki, kopia zapasowa, zdjęcie konia, kolory, blokada) i 2.0.1 (Horsely, „Kontuzjowany”, `capabilities`, dziennik diagnostyczny); wzorzec wyglądu (sekcja [5.4](#54-wzorzec-wyglądu)). Wersja 1.3 (2026-10-05) — uzgodniona z programem 1.6.1; decyzje z sesji wyjaśniającej 2026-10-05 |
+| **Wersja dokumentu** | 1.7 (2026-12-09) — wersja aplikacji 3.0.0 (jak Android 3.0.2): załączniki treningów i nagrywanie jazdy; różnice iOS w nowym rozdziale [12](#12-różnice-ios-względem-androida-302) (dawniej drugi rozdział „9”), wersja testowana programu 3.0.0. Wersja 1.6 (2026-11-05) — powiadomienia push z serwera w trybie z serwerem (wersja aplikacji 2.1.0, jak Android 2.1.0): sekcje [4.9a](#49a-powiadomienia-z-serwera-psh-wersja-210), [9.2](#92-zgody-i-opisy-w-infoplist), [9.9](#99-powiadomienia-push-z-serwera-wersja-210), [10](#10-poza-zakresem); szczegóły `specs/003-push-z-serwera/`. Wersja 1.5 (2026-10-15) — decyzje z sesji wyjaśniającej 2026-10-15: dystrybucja wyłącznie przez TestFlight (testerzy wewnętrzni), iPhone 15 Pro jako urządzenie docelowe i iOS 18+, natywne komponenty iOS z ikonami Material jak na Androidzie, kopia zapasowa wymienna z Androidem, rdzeń przepisany w Swift, XcodeGen, budowanie w GitHub Actions bez Maca, testy migawkowe, szybkie akcje / udostępnianie / import kontaktu jako MUST (9.1, 9.5–9.8). Wersja 1.4 (2026-10-15) — uzupełniona tak, by sama opisywała pełny zakres aplikacji na Androida **2.0.1** (bez odwołań do dokumentów, których nie ma w repozytorium iOS): zakres 1.1 (stabilny stan połączenia, działy, ikony), 1.2 (wygląd i poprawki), 2.0 (tryby pracy, pełna praca offline, kosz, słowniki, kopia zapasowa, zdjęcie konia, kolory, blokada) i 2.0.1 (Horsely, „Kontuzjowany”, `capabilities`, dziennik diagnostyczny); wzorzec wyglądu (sekcja [5.4](#54-wzorzec-wyglądu)). Wersja 1.3 (2026-10-05) — uzgodniona z programem 1.6.1; decyzje z sesji wyjaśniającej 2026-10-05 |
 | **Zakres wersji 1.1 aplikacji** | stabilny stan połączenia (FR-M-POL-14…17, US1/8–8e), działy Treningi · Zakupy · Zawody (US11), nawigacja (5.2), ikony z programu (US12), pamięć 12 miesięcy dla działów (FR-M-SYN-01) |
 | **Zakres wersji 1.2 aplikacji** | poprawki (kafel konia → karta konia, zakupy i starty otwierają szczegóły, zawody całego bieżącego roku), ocena gwiazdkami, terminy i koszty w obszarach z tonami, linie między wierszami list, sekcje formularzy (5.1, 5.2, 5.4) |
 | **Zakres wersji 2.0 aplikacji** | tryb pracy wybierany przy pierwszym uruchomieniu (online / samodzielny), pełna praca offline z edycją i konfliktami (FR-SYN2-*), reguły programu w telefonie (FR-SAM-*), kosz i słowniki w trybie samodzielnym, kopia zapasowa (FR-KOP-*), zdjęcie konia (FR-ZDK-*), więcej kolorów i nowe ikony (FR-KOL-*), blokada aplikacji (FR-TRB-09) — sekcje [3.1](#31-historie-wersji-20) i [4.12](#412-wersja-20--tryby-pracy-praca-offline-kopia-zapasowa-kolory-zdjęcie-konia) |
 | **Zakres wersji 2.0.1 aplikacji** | nazwa „Horsely – Zarządzanie Koniem, Trening i Budżet”, słowniki zgodne z programem 2.0.0, możliwości programu (`capabilities`), status „Kontuzjowany” z ikoną plastra, poprawka układu wierszy raportów, szczegółowy dziennik diagnostyczny — sekcje [3.2](#32-historie-wersji-201) i [4.13](#413-wersja-201--horsely-i-program-200) |
 | **Zakres wersji 2.0.2 aplikacji** | 2026-10-17 — poprawki iOS: blokada aplikacji nie blokuje ponownie po odblokowaniu, miniatury zdjęć koni z programu, czytelny raport „Treningi jeźdźca” (sumy na górze, wykres słupkowy grup, zwinięta lista treningów) — FR-M-RAP-03; szczegóły: `specs/002-poprawki-2-0-2/`. Zmiana zakresu raportu obowiązuje też w specyfikacji Androida (do wdrożenia w Androidzie) |
 | **Zakres wersji 2.1.0 aplikacji** | 2026-11-05 — powiadomienia push z serwera Horsely 2.0 (Firebase Cloud Messaging przez APNs) w trybie z serwerem z możliwością `push`: rejestracja telefonu, brak dubli z powiadomieniami lokalnymi, tryb awaryjny, ekran „Powiadomienia” z listą reguł, karta Pulpitu „Powiadomienia o terminach są wyłączone” — sekcje [4.9a](#49a-powiadomienia-z-serwera-psh-wersja-210) i [9.9](#99-powiadomienia-push-z-serwera-wersja-210); szczegóły: `specs/003-push-z-serwera/`. Odpowiednik: Android 2.1.0 (`specs/006-push-z-serwera/`) |
+
+| **Zakres wersji 3.0.0 aplikacji** | załączniki treningów, nagrywanie jazdy (GPS, akcelerometr), statystyki chodów, mapa MapKit, GPX, pogoda Open‑Meteo, progi i obciążenie, raport „Analiza jazd”, synchronizacja `/api/v3`, kopia formatu 3 — sekcje [4.5b](#45b-nagrywanie-jazdy) i [3.3](#33-historie-wersji-30); FR-ZAT-*, NAG-*, STA-*, MAP-*, POG-*, PAR-*, RAJ-*, SYN-*. Odpowiednik: Android 3.0.2 (`docs/superpowers/specs/2026-11-14-treningi-nagrania-zalaczniki-design.md`) |
 | **Platforma** | iOS (iPhone) — aplikacja natywna (osobny projekt; odpowiednik na Androida: `SPECYFIKACJA_MOBILE_ANDROID.md`, implementacja wzorcowa: repozytorium `zarzadzanie_konmi_android`, wersja 2.0.1) |
-| **Współpracuje z** | program „Horsely” (dawniej „Zarządzanie końmi”) na Windows, wersja **1.5.0 lub nowsza** (API `/api/v1`; kontrakt bez zmian do 1.6.1; od 2.0.0 możliwości programu wykrywane polem `capabilities`, §6.6); wersja testowana: **2.0.0** |
+| **Współpracuje z** | program „Horsely” (dawniej „Zarządzanie końmi”) na Windows, wersja **1.5.0 lub nowsza** (API `/api/v1`; kontrakt bez zmian do 1.6.1; od 2.0.0 możliwości programu wykrywane polem `capabilities`, §6.6); wersja testowana: **3.0.0** (od wersji 3.0.0 aplikacji; funkcje nagrań i załączników wymagają programu 3.0.0, §12.7) |
 | **Autor systemu** | Piotr Glapa |
 | **Przeznaczenie** | Wejście do `/speckit-specify` w nowym, osobnym projekcie aplikacji mobilnej |
 
 > **Jak używać tego dokumentu.** W nowym repozytorium aplikacji na iOS uruchom
 > `/speckit-specify` i wskaż ten plik jako opis funkcji. Aplikacja na Androida ma osobny projekt i osobny dokument
-> (`SPECYFIKACJA_MOBILE_ANDROID.md`) o tym samym zakresie funkcji — różnią się tylko sekcją [9](#9-wymagania-platformy-ios).
+> (`SPECYFIKACJA_MOBILE_ANDROID.md`) o tym samym zakresie funkcji — różnią się tylko sekcją [9](#9-wymagania-platformy-ios) i — od wersji 3.0 — rozdziałem [12](#12-różnice-ios-względem-androida-302).
 > Kontrakt API skopiuj z repozytorium programu na komputer (`specs/001-zarzadzanie-konmi/contracts/openapi.yaml`)
 > do nowego projektu albo pobierz z działającego programu: `GET http://<komputer>:5080/openapi/v1.json`
 > (tylko z sieci domowej; przy włączonym HTTPS — `https://`; z adresów spoza niej program 1.2 odpowiada `404`).
 > Sekcje 1–8 opisują **co** aplikacja ma robić; sekcje 9 i 11 zawierają ograniczenia techniczne dla `/speckit-plan`.
 >
 > **Cel: ta sama aplikacja co na Androidzie.** Aplikacja na iOS MUST mieć te same funkcje, ekrany, teksty, kolory, ikony
-> i zachowanie co aplikacja na Androida 2.0.1; różnice dopuszcza wyłącznie sekcja [9](#9-wymagania-platformy-ios)
+> i zachowanie co aplikacja na Androida 2.0.1; różnice dopuszczają wyłącznie sekcja [9](#9-wymagania-platformy-ios) i rozdział [12](#12-różnice-ios-względem-androida-302)
 > (mechanizmy systemu: Keychain zamiast Keystore, `BGTaskScheduler` zamiast WorkManagera, natywne komponenty iOS zamiast
 > komponentów Material itp.; ikony Material są te same). Przy rozbieżności między tym dokumentem a działaniem aplikacji na Androida 2.0.1 rozstrzyga ten dokument, a
 > rozbieżność należy zgłosić i poprawić w obu dokumentach (zasada V konstytucji).
@@ -56,6 +58,7 @@
 9. [Wymagania platformy iOS](#9-wymagania-platformy-ios)
 10. [Poza zakresem](#10-poza-zakresem)
 11. [Założenia i zależności](#11-założenia-i-zależności)
+12. [Różnice iOS względem Androida 3.0.2](#12-różnice-ios-względem-androida-302)
 
 ---
 
@@ -541,8 +544,6 @@ formularz kolejnego treningu tego konia ma trenera, jeźdźca i koszt wypełnion
 8. **Given** brak połączenia, **When** zapisuję nowy trening, **Then** trafia do kolejki wysyłki jak inne wpisy
    ([US5](#us5--praca-bez-połączenia-p1)); podpowiedź z ostatniego treningu korzysta z pamięci podręcznej.
 
-Treningi nie mają załączników — program 1.6.1 nie przyjmuje plików do treningu.
-
 ### US11 — Działy Treningi, Zakupy i Zawody (P1, wersja 1.1 aplikacji)
 
 Jako właściciel chcę mieć w aplikacji te same działy co w menu programu, żeby przeglądać i uzupełniać dane stajni bez
@@ -818,6 +819,65 @@ Wymagania: [4.13](#413-wersja-201--horsely-i-program-200).
 3. **Given** dowolny wpis, **When** jest zapisywany lub pokazywany, **Then** nie zawiera klucza API, treści wpisów, nazw koni,
    danych kontaktów ani parametrów zapytań.
 
+### 3.3 Historie wersji 3.0
+
+Wymagania: [4.5b](#45b-nagrywanie-jazdy), [ZAK](#zakres-wersji-30).
+
+### US3.0-1 — Załączniki treningów (P1)
+
+1. **Given** trening bez załączników, **When** dodaję zdjęcie lub film z aparatu/galerii, **Then** załącznik trafia do treningu
+   z metadanymi (czas, położenie) i jest widoczny w sekcji „Załączniki” na ekranie szczegółów treningu; załączniki są
+   wysyłane do programu przez `/api/v3` (gdy `apiVersions` zawiera `"3"`).
+2. **Given** trening z załącznikami, **When** go oglądam, **Then** widzę miniatury zdjęć i filmów; dotknięcie otwiera pełny podgląd;
+   filmy mają przycisk „Odtwórz” i „Pokaż szczegóły” (czas, rozmiar, lokalizacja).
+3. **Given** filmy z jazdy, **When** aplikacja je przygotowuje, **Then** filmy > 100 MB są przekodowywane do 720p; filmy ≤ 100 MB
+   są wysyłane jako oryginały; miniatura (pierwsza klatka, JPEG ≤ 1 MB) jest generowana automatycznie.
+4. **Given** tryb samodzielny, **When** dodaję załącznik, **Then** operacja jest w kolejce; po powrocie sieci trafia do programu.
+5. **Given** program bez `trainingAttachments`, **When** dodaję załącznik, **Then** operacja jest wstrzymana z komunikatem
+   „Czeka na aktualizację programu”; nie jest usuwana.
+
+### US3.0-2 — Nagrywanie jazdy (P1)
+
+1. **Given** ekran konia, **When** naciskam „Nagraj jazdę”, **Then** wybieram konia (lub jest domyślnie), aplikacja pokazuje instrukcję
+   noszenia telefonu („Nie pokazuj więcej”) → prośbę o lokalizację (tylko „Podczas używania”) → start nagrywania.
+2. **Given** aktywne nagrywanie, **When** oglądam ekran jazdy, **Then** widzę czas, dystans, chód (z kolorem), rytm, obciążenie,
+   pogodę, mapę z śladem i pinezkami; Live Activity pokazuje skrót na ekranie blokady i Dynamic Island.
+3. **Given** słaby GPS (> 25 m przez > 30 s), **When** nagrywam, **Then** widzę ostrzeżenie „Słaby sygnał GPS”; punkty są zapisywane.
+4. **Given** bateria < 15 %, **When** nagrywam, **Then** widzę ostrzeżenie „Niska bateria”; nagrywanie trwa, ale po 8 h sesja
+   jest automatycznie zamykana.
+5. **Given** zakończone nagrywanie, **When** je zamykam, **Then** widzę formularz treningu z danymi z jazdy (dystans, czas, chody);
+   mogę zapisać jako trening lub odrzucić nagranie; zdjęcia i filmy z jazdy są zapisywane do galerii.
+
+### US3.0-3 — Statystyki i chody (P2)
+
+1. **Given** nagranie z chodami, **When** je oglądam, **Then** widzę rozdział czasu i dystansu na chody (stóp, kłus, kanter)
+   z kolorami (`#9E9E9E` / `#43A047` / `#FB8C00` / `#E53935); statystyki są wyliczone tymi samymi regułami co Android 3.0.2.
+2. **Given** trasa z przerwami, **When** przycinam lub przeliczam, **Then** punkty z przyciętego początku są usuwane, a statystyki
+   są przeliczane od nowa z nowymi progami.
+
+### US3.0-4 — Mapa i GPX (P2)
+
+1. **Given** nagranie z mapą, **When** je otwieram, **Then** widzę ślad na MapKit (Satelita domyślnie) z polilijnami w kolorach chodów,
+   pinezkami załączników i przełącznikiem widoku (Satelita / Teren / Mapa).
+2. **Given** ekran mapy, **When** udostępniam trasę (GPX), **Then** plik `.gpx` jest generowany i udostępniany przez system;
+   nazwa pliku: `{NazwaKonia}_{data}_{rodzaj}.gpx`.
+
+### US3.0-5 — Raport „Analiza jazd” (P2)
+
+1. **Given** jazdy z nagraniem, **When** otwieram raport „Analiza jazd”, **Then** widzę tabelę z jazdami (data, koń, dystans, czas,
+   chody, obciążenie), mapę tras i przycisk eksportu CSV/PDF; wyniki są identyczne z programem dla tych samych danych.
+2. **Given** raport wygenerowany, **When** go eksportuję, **Then** CSV jest zgodny bajt w bajt z formatem programu (UTF-8 z BOM,
+   `;`, `\r\n`, przecinek dziesiętny).
+
+### US3.0-6 — Synchronizacja i kopia (P2)
+
+1. **Given** serwer z `apiVersions` zawierającym `"3"`, **When** aplikacja się łączy, **Then** używa `/api/v3` dla nagrań,
+   profili i ustawień jazd; `system/info` zawsze pod `/api/v1`.
+2. **Given** kopia formatu 3, **When** ją odtwarzam, **Then** nagrania, trasy, profile i ustawienia jazd są przywrócone;
+   kopia z Androida 3.0.2 odtwarza się na iOS z tymi samymi danymi.
+3. **Given** serwer 2.x (bez `trainingRecordings`), **When** pełne pobranie, **Then** nagrania, trasy, profile i ustawienia
+   jazd zostają; operacje czekają z „Czeka na aktualizację programu”.
+
 ---
 
 ## 4. Wymagania funkcjonalne
@@ -1036,6 +1096,33 @@ Identyfikatory: `FR-M-<obszar>-<nr>`. Słowa MUST/SHOULD jak w RFC 2119.
   `riderId` i pokazywać podliczenie z programu: liczbę (`totalCount`) i sumę kosztów (`totalCost`, całego filtra,
   nie tylko strony). Czas MUST być pokazywany jak w programie: „X h Y min” od 60 minut, „Y min” poniżej, „—” bez czasu.
 
+### 4.5b Nagrywanie jazdy (`NAG`)
+
+- **FR-NAG-01**: Aplikacja MUSI pozwalać nagrać jazdę każdego konia: start z ekranu konia → instrukcja noszenia telefonu →
+  zgoda na lokalizację → nagrywanie z GPS i akcelerometrem; zakończenie zapisuje nagranie, załączniki z jazdy i trasy do
+  treningu. Lokalizacja „Podczas używania” (When In Use) jest dozwolona TYLKO w trakcie nagrywania; nigdy w logach, nigdy
+  poza nagrywaniem.
+- **FR-NAG-02**: Nagranie to osobny rekord zależny od treningu (nie modyfikuje go), z osobną tabelą `local_track`
+  (format `zk-track/1`, gzip + JSON, base64); punkty i media są przechowywane lokalnie do wysłania.
+- **FR-NAG-03**: Statystyki jazdy (dystans, czas, chody, obciążenie) są wyliczane lokalnie tymi samymi regułami co Android
+  3.0.2 (algorytm v1, zaokrąglanie HALF_UP „od zera” na `Decimal`, progi 1,5/7/15 km/h, wagi 1/2/3, podjazd 1 pkt/10 m,
+  ostrzeżenie 30 %, ciężka jazda 60 pkt).
+- **FR-NAG-04**: Pogoda jest pobierana z Open‑Meteo (z zaokrąglonym położeniem do 0,01° i dniami jazdy; godzinę startu aplikacja
+  wybiera sama z odpowiedzi) po zapisie jazdy, a bez zasięgu — po jego odzyskaniu; pobieranie jest możliwe w obu trybach pracy
+  (online i samodzielny).
+- **FR-NAG-05**: Live Activity (ekran blokady, Dynamic Island) pokazuje nazwę konia, czas, dystans, chód i ostrzeżenie „Słaby
+  sygnał GPS”; przyciski „Pauza / Wznów” i „Zakończ” działają przez `LiveActivityIntent`.
+- **FR-NAG-06**: Nagrywanie przeżywa wygaszenie ekranu i wyjście z aplikacji; po zamknięciu przez system wznawia się automatycznie,
+  po przesunięciu — przy ponownym starcie „Zapisz / Odrzuć” z punktami zapisanymi ≥ 10 s wcześniej.
+- **FR-NAG-07**: Aplikacja NIE MOŻE prosić o lokalizację „Zawsze” — wyłącznie `NSLocationWhenInUseUsageDescription`;
+  `UIBackgroundModes` zawiera `location`.
+- **FR-NAG-08**: Załączniki z jazdy (zdjęcia i filmy z aparatu) są dodawane do treningu z metadanymi (`capturedAt`, `latitude`,
+  `longitude`); filmy są przekodowywane do 720p według polityki (reguły jak w Androidzie 3.0.2).
+- **FR-NAG-09**: Przybliżona lokalizacja albo odmowa blokuje start z wyjaśnieniem; cofnięcie zgody w trakcie zamyka sesję
+  jako przerwaną bez utraty punktów.
+- **FR-NAG-10**: Nagranie jest synchronizowane przez `/api/v3` (gdy `apiVersions` zawiera `"3"`), z obsługą trybu offline
+  i konfliktów (`training-has-recording`).
+
 ### 4.6 Załączniki (`ZAL`)
 
 - **FR-M-ZAL-01**: Źródła: aparat, galeria (wiele plików), pliki urządzenia, udostępnienie z innej aplikacji.
@@ -1191,7 +1278,9 @@ jak w aplikacji na Androida 2.1.0 (`SPECYFIKACJA_MOBILE_ANDROID.md` 4.9a).
   karty konia, list i formularzy), a teksty interfejsu MUST być identyczne z tekstami aplikacji na Androida 2.0.1
   (`strings.xml`, `plurals.xml`).
 - **FR-M-UI-05**: Po zapisie MUST pojawić się krótki komunikat („Zapisano” / „Zapisano — wyślę po połączeniu
-  z komputerem”) z akcją „Cofnij” dla wpisów jeszcze niewysłanych.
+  z komputerem”) z akcją „Cofnij” dla wpisów jeszcze niewysłanych. Wyjątek (3.0, [12.21](#1221-zapis-online-cofnij-i-ograniczenia-wspólne-z-androidem)):
+  po usunięciu w trybie z serwerem, które wycofało z kolejki czekające operacje albo skasowało niewysłane pliki lub trasę nagrania,
+  „Cofnij” nie jest oferowane.
 - **FR-M-UI-06**: Skróty z ikony aplikacji „Dodaj notatkę”, „Kowal”, „Terminy” — MUST na iOS, jak na Androidzie ([9.5](#95-integracje-systemowe)).
 
 ### 4.12 Wersja 2.0 — tryby pracy, praca offline, kopia zapasowa, kolory, zdjęcie konia
@@ -1818,8 +1907,10 @@ Kryteria wersji 2.0.1: **SC-001** pliki wzorcowe programu 2.0.0 (słowniki, koń
 | Powiadomienia zdalne (2.1.0): uprawnienie `aps-environment`, `UIBackgroundModes` → `remote-notification` | Odbiór powiadomień push z serwera (FR-M-PSH-01, 9.9) | — (bez osobnego pytania; rejestracja tylko w trybie z serwerem po zgodzie na powiadomienia) |
 | Brak dostępu do biblioteki zdjęć | Wybór zdjęć przez `PHPickerViewController` / `PhotosPicker` (bez zgody), plików przez selektor dokumentów | — |
 
-Aplikacja MUST NOT prosić o lokalizację, kontakty (import kontaktu przez `CNContactPicker` bez zgody) ani pełny
-dostęp do biblioteki zdjęć.
+Aplikacja MUST NOT prosić o kontakty (import kontaktu przez `CNContactPicker` bez zgody) ani pełny dostęp do biblioteki zdjęć,
+a o lokalizację — poza wyjątkiem wersji 3.0: tylko „Podczas używania” i tylko w trakcie nagrywania jazdy (zgody wersji 3.0:
+lokalizacja, mikrofon, dodawanie do galerii, Live Activity, tryb tła `location` — tabela w sekcji „Różnice iOS względem Androida 3.0.2”
+9.2 i jej 9.9).
 
 ### 9.3 Sieć i bezpieczeństwo
 
@@ -1906,7 +1997,8 @@ Decyzje z 2026-10-15 (odpowiednik prywatnych wydań APK na Androidzie):
 - Gdyby kiedyś aplikacja miała trafić do App Store: tryb samodzielny wystarcza recenzentowi bez serwera, a etykieta
   prywatności to „Dane niezbierane” — poza zakresem obecnej wersji. Od 2.1.0 manifest prywatności (`PrivacyInfo.xcprivacy`)
   i odpowiedzi „App Privacy” uwzględniają Firebase Messaging (identyfikator urządzenia do dostarczania powiadomień, bez
-  śledzenia), 9.9.
+  śledzenia), 9.9; od 3.0.0 także dokładną lokalizację z nagrywania jazd (funkcjonalność aplikacji, niepowiązana z tożsamością,
+  bez śledzenia) i powody użycia API wymagających uzasadnienia — [12.22](#1222-manifest-prywatności-i-etykiety-300).
 
 ### 9.7 Wskazówki technologiczne (dla `/speckit-plan`)
 
@@ -2052,3 +2144,387 @@ Poza zakresem obu części systemu (możliwe przyszłe rozszerzenia):
    wzorcową (wersja 2.0.1) dla tekstów, ikon i plików wzorcowych. Zmiany zakresu należy wprowadzać w obu dokumentach.
 6. **Pliki wzorcowe reguł programu** (`core/src/test/resources/parity` w repozytorium Androida, generowane narzędziem
    `ParityFixtures` programu 2.0.0) — warunek testów zgodności trybu samodzielnego (FR-SAM-02, FR-013).
+
+---
+
+## 12. Różnice iOS względem Androida 3.0.2
+
+### 12.1 Mapa i nawigacja
+
+- **MapKit zamiast Google Maps** — iOS używa natywnego MapKit z `MapPolyline` w kolorach chodów; brak klucza API.
+- **Przełącznik widoku**: Satelita (`.imagery`), Teren (`.hybrid(elevation: .realistic)`), Mapa (`.standard`); domyślnie Satelita.
+- **Brak klucza Google Maps** — nie wymaga nowego sekretu CI; komunikat „Mapa niedostępna w tej wersji” nie występuje.
+- **Offline** — MapKit pokazuje to, co ma w pamięci podręcznej; ślad i statystyki są zawsze widoczne.
+- **Mała mapa** (ekran nagrywania, karta „Nagranie”) to mapa satelitarna MapKit bez gestów, przełącznika i pinezek (Android: mapa
+  w trybie „lite”). Przed pierwszym punktem stoi sam ślad, bez pobierania kafli. Szczegóły treningu pokazują sam ślad, a „Mapa” otwiera
+  mapę na pełnym ekranie.
+- **Pozycja użytkownika** — mapa jej nie pokazuje, nie włącza lokalizacji i nie prosi o zgodę (jak Android); rysuje tylko zapisany ślad.
+- **Znaczniki**: własne kółka z ikonami Material w odcieniach pinezek Androida (start błękitny, meta fioletowa, zdjęcia i filmy różowe,
+  dotknięty punkt żółty). Dotknięcie pinezki otwiera podgląd załącznika w arkuszu. Pinezki mają tylko zapisane załączniki (jak Android:
+  bez czekających w kolejce) z miejscem i chwilą wykonania w czasie jazdy.
+- **Dotknięcie śladu** (czas, prędkość, chód): promień to 24 pt ekranu przeliczone przez MapKit (`MapProxy`), nie wzór z poziomu
+  przybliżenia. Kamera dopasowuje się do obszaru śladu; pełny ekran pozwala przesuwać, przybliżać i obracać mapę, bez pochylania.
+- **Długa jazda**: rysowane polilinie są upraszczane do ok. 2000 punktów (granice chodów i pauz zostają), jak w Androidzie.
+- **Duży tekst**: legenda, przełącznik i informacja o punkcie nad mapą rosną najwyżej do ok. 200 %, żeby nie zasłonić śladu.
+
+### 12.2 Zgody w `Info.plist`
+
+| Klucz | Po co | Kiedy system pyta |
+|---|---|---|
+| `NSLocationWhenInUseUsageDescription` | Lokalizacja TYLKO w trakcie nagrywania jazdy (nigdy „Zawsze”) | Przy pierwszym nagraniu |
+| `NSMicrophoneUsageDescription` | Dźwięk w filmach z aparatu podczas nagrywania | Przy pierwszym nagraniu filmu |
+| `NSPhotoLibraryAddUsageDescription` | Zapis zdjęć i filmów z jazdy do galerii | Przy pierwszym zapisie do galerii |
+| `NSSupportsLiveActivities` | Live Activity (ekran blokady, Dynamic Island) | — (bez osobnego pytania) |
+| `NSLocalNetworkUsageDescription` | Połączenie z komputerem w sieci lokalnej | Przy pierwszym połączeniu |
+| `NSCameraUsageDescription` | Aparat do zdjęć i filmów | Przy pierwszym zdjęciu |
+| Powiadomienia (`UNUserNotificationCenter`) | Przypomnienia i push z serwera | Po parowaniu |
+| `UIBackgroundModes` → `location` | Nagrywanie w tle | — |
+| `NSFaceIDUsageDescription` | Blokada aplikacji | Przy pierwszym odblokowaniu |
+
+**Nigdy** `NSLocationAlwaysAndWhenInUseUsageDescription` — lokalizacja jest proszona wyłącznie „Podczas używania”.
+
+### 12.3 Nagrywanie w tle
+
+- **`CLLocationUpdate.liveUpdates(.fitness)` + `CLBackgroundActivitySession`** — po zamknięciu przez system iOS uruchamia
+  ponownie w tle (odpowiednik `START_STICKY`); po przesunięciu — koniec, przy ponownym starcie „Zapisz / Odrzuć”. Wznowienie tylko
+  przy uruchomieniu w tle (klucz `location`; inne uruchomienie w tle — gdy ostatni zapis ma ≤ 10 min); otwarcie aplikacji przez
+  użytkownika z niezakończoną jazdą w bazie = jazda przerwana i „Zapisz / Odrzuć”.
+- **`CLServiceSession(authorization: .whenInUse)`** — dokładna lokalizacja wymagana; przybliżona blokuje start.
+- **Akcelerometr**: `CMMotionManager.deviceMotionUpdateInterval = 1/50`, okna 5 s → analizator rytmu; próbka to
+  `userAcceleration + gravity` (w g, potem × 9,80665) — analizator, jak na Androidzie, potrzebuje przyspieszenia z grawitacją.
+- **Brak optymalizacji baterii** — nie dotyczy na iOS.
+
+### 12.4 Format trasy i statystyki
+
+- **`zk-track/1`** — gzip (nagłówek gzip, nie surowy deflate) z JSON; porównanie dokumentu po rozpakowaniu, nie bajtów.
+- **Zaokrąglanie HALF_UP „od zera”** na `Decimal` (`.plain` / `NSDecimalNumber.RoundingMode` „od zera”), nigdy w `Double`.
+- **Statystyki**: okna domknięte z prawej `(5k, 5k+5]`, luka GPS > ~10 s = postój, `JumpAnchorFilter`.
+- **Rytm**: przepróbkowanie do 50 Hz, autokorelacja 0,3–1,5 s, próg 0,4, ≥ 150 próbek.
+
+### 12.5 Live Activity
+
+- **Nowy cel rozszerzenia** `HorselyRideActivity` — widżet ekranu blokady i Dynamic Island.
+- **Teksty**: „Grom · 24 min · 3,2 km · kłus”, „Słaby sygnał GPS”.
+- **Intents**: `PauseRideIntent`, `ResumeRideIntent`, `FinishRideIntent` (`openAppWhenRun`); napisy przycisków z `ride_notification_pause`,
+  `ride_notification_resume`, `ride_notification_finish`. Intencje wykonują się w procesie aplikacji i trafiają do jedynego kontrolera nagrywania
+  przez rejestr `RideActivityActions` (HorselyCore); stan aktywności bez współrzędnych, aktualizacja tylko przy zmianie widocznej treści.
+
+### 12.6 Przekodowanie filmów
+
+- **`AVAssetExportSession`** preset `AVAssetExportPreset1280x720`, `.mp4`, z zachowaniem orientacji.
+- **Miniatura**: `AVAssetImageGenerator`, JPEG ≤ 1 MB, dłuższy bok 512 px.
+- **Operacja `Held`** do końca przygotowania; przerwane wznawiane przy następnym starcie i w `BGProcessingTask`.
+
+### 12.7 Synchronizacja
+
+- **`/api/v3`** gdy `apiVersions` zawiera `"3"`, inaczej `/api/v1` z ukryciem funkcji serwerowych.
+- **`system/info`** zawsze `/api/v1`.
+- **Zmiana `apiV3`** wymusza pełne pobranie (ta sama ścieżka co dziś przy zmianie możliwości).
+- **Kopia**: `formatVersion 3`, `exportSchemaVersion "1.6"`, `dataSchemaVersion "3.0"`.
+
+### 12.8 Bezpieczniki
+
+- **Progi chodów**: 1,5 / 7 / 15 km/h; wagi 1 / 2 / 3; podjazd 1 pkt / 10 m.
+- **Obciążenie**: ostrzeżenie 30 %, ciężka jazda 60 pkt.
+- **Bateria**: 15 %; czas: 8 h.
+- **GPS**: < 1 min lub < 100 m = postój; słaby GPS > 25 m przez > 30 s.
+- **Zapis**: ≤ 10 s; limit pliku 100 MB; miniatura ≤ 1 MB.
+- **Trasa**: `pointCount ≥ 2`; ≤ 20 000 odcinków.
+- **Kolory chodów**: `#9E9E9E` / `#43A047` / `#FB8C00` / `#E53935`.
+
+### 12.9 Wyjątki z zasady II konstytucji
+
+- Lokalizacja „Podczas używania” dozwolona TYLKO podczas nagrywania jazdy uruchomionego przez użytkownika.
+- Kafle Apple Maps są dozwolone (wyjątek od „brak usług zewnętrznych”).
+- Open‑Meteo z położeniem zaokrąglonym do 0,01° i dniami jazdy, z wyłącznikiem.
+- Zdanie „NIE MOŻE prosić o lokalizację” zastąpione powyższymi wyjątkami.
+- Lista zgód z sekcji 12.2 powyżej (lokalizacja, mikrofon, dodawanie do galerii).
+
+### 12.10 Szczegóły treningu z nagraniem i lista treningów
+
+Reguły i teksty jak w Androidzie 3.0.2; różnice:
+
+- **„Cofnij” po „Usuń nagranie”** (NAG-24) jest tylko wtedy, gdy repozytorium może jeszcze cofnąć usunięcie: w trybie samodzielnym
+  zawsze, w trybie online tylko dopóki operacje czekają w kolejce bez żadnej próby wysłania. Po usunięciu online (wysłanym) i po usunięciu
+  niewysłanego jeszcze nagrania, którego nie da się odtworzyć, przycisku nie ma. Gdy usunięcie zdąży wyjść do programu przed
+  dotknięciem „Cofnij”, pojawia się komunikat, że czynność nie jest już możliwa. Android nie ma tu „Cofnij”.
+- **„Przelicz z obecnymi ustawieniami konia”** (STA-05) liczy z obowiązujących ustawień konia (profil i ustawienia domyślne
+  z telefonu); gdy nie da się ich odczytać, nie ma oferty ani przeliczenia — jak w Androidzie.
+- **Trasa, której brakowało**, jest wczytywana ponownie, gdy pojawi się w telefonie, choć samo nagranie się nie zmieniło.
+- **Przycinanie**: po zmianie jazdy (czasy albo punkty) suwaki ekranu przycinania wracają do zera; sama nowa wersja nagrania (np.
+  pogoda zapisana w tle) ich nie zeruje i nie chowa trasy na czas ponownego odczytu.
+- **Tabela chodów** przy dużym tekście zmienia się w osobne bloki dla każdego chodu; każdy wiersz to jeden element VoiceOver.
+- **Wykres wysokości i prędkości**: Swift Charts (`LineMark`), linia przerywana tam, gdzie brakuje danych.
+- **„Udostępnij trasę (GPX)”** (MAP-06): tylko w szczegółach treningu, jak w Androidzie (mapa jazdy nie ma udostępniania); treść
+  pliku i jego nazwa są identyczne z Androidem. Różnice: arkusz „Udostępnij” to `UIActivityViewController` (nie `ShareLink` —
+  otwiera się po jednym dotknięciu, gdy plik jest gotowy, i pozwala go potem usunąć), nagłówek „Udostępnij trasę”; plik znika po
+  zamknięciu arkusza (po rezygnacji z wybranej czynności arkusz i plik zostają), a katalog eksportów (wspólny z raportami CSV/PDF)
+  czyści start aplikacji. Typ `application/gpx+xml` daje zadeklarowany w `Info.plist` typ `com.topografix.gpx`. Nazwa pliku, którą
+  Android uciąłby w połowie znaku spoza podstawowej płaszczyzny Unicode, na iOS kończy się przed tym znakiem. Przy największych
+  czcionkach „Mapa” i „Udostępnij trasę (GPX)” stoją jeden pod drugim.
+- „Mapa” działa także bez trasy w telefonie — ekran mapy sam ją wczytuje albo pokazuje „Trasa niedostępna” (tak samo przy pustej
+  trasie).
+- **Blokada konia i daty** (NAG-25) obejmuje także formularz zapisu zakończonej jazdy; zablokowana data nie ma przycisku czyszczenia.
+- **Lista treningów**: ikona trasy i dystans w dziale „Treningi” i na karcie konia; oś czasu nie zawiera treningów.
+
+### 12.11 Pogoda jazd (Open‑Meteo)
+
+Adres żądania, wybór godzin, zaokrąglenia, statusy (`Pending`, `Fetched`, `Failed`, `Disabled`) i traktowanie błędów jak w
+Androidzie 3.0.2; współrzędne daje pierwszy punkt trasy. Różnice:
+
+- **Kiedy pobierana**: po zapisie jazdy (po próbie wysłania nagrania), po uruchomieniu aplikacji, po powrocie na pierwszy plan, po
+  odzyskaniu sieci, dopóki aplikacja żyje (`NWPathMonitor`), i przy odświeżeniu w tle (`BGAppRefreshTask`, w trybie samodzielnym
+  planowanym, gdy pogoda czeka na ponowienie). iOS nie gwarantuje pracy w tle po powrocie sieci jak WorkManager; ponowienia w coraz
+  większych odstępach (od 30 s, najwyżej 8) trwają tylko, dopóki żyje proces.
+- **Żądanie**: sesja efemeryczna bez ciasteczek, pamięci podręcznej i poświadczeń; `User-Agent: zarzadzanie-konmi`,
+  `Accept-Language: *` (bez listy języków telefonu); przekierowań aplikacja nie wykonuje (Android je wykonuje).
+- **Zapis wyniku**: sprawdzenie, czy nagranie nadal istnieje, czeka na pogodę i ma ten sam czas jazdy, oraz zapis idą w jednej
+  transakcji. Nagranie, które w czasie pobierania dostało `id` z programu, dostaje wynik od razu (Android — w następnym przebiegu).
+- **Zapis nagrania ze starego odczytu** (np. przycięcie z ekranu otwartego przed nadejściem pogody) nie cofa pobranej pogody do
+  „czeka”.
+- **Ustawienie „Pobieraj pogodę do jazd”** (domyślnie włączone) należy do telefonu i nie wraca do wartości domyślnej po
+  rozłączeniu z programem. Wyłączone — czekające jazdy dostają `Disabled` bez żadnego żądania do Open‑Meteo.
+
+### 12.12 Ustawienia jazd i profil konia — dane i synchronizacja
+
+Reguły, operacje kolejki (`PutRideDefaults`, `PutHorseRideProfile`), konflikty, ciche ponowienie po zmianie innych pól konia
+i odświeżenie po zmianie stempla danych jak w Androidzie 3.0.2; różnice:
+
+- **Odświeżenie ustawień i profili** następuje po każdym pobraniu zmian z programu z `trainingRecordings` (po pełnym — nie, pełny
+  eksport 1.6 niesie je sam).
+- **Pełny eksport bez jazd** (program 2.x albo schemat 1.5) nie usuwa z telefonu nagrań, profili ani ustawień jazd, także tych
+  wcześniej pobranych z programu 3.0.
+- **Program bez wersji rekordów** (tryb zgodności 1.x): zapis ustawień jazd i profilu w trybie online jest odrzucany z tym samym
+  komunikatem co edycja wpisu w Androidzie.
+
+### 12.13 Ekran „Jazdy: chody i obciążenie” i zakładka „Jazdy” konia
+
+Układ, teksty, kolejność pól, walidacja, przykład na żywo, „Ustaw własne” / „Przywróć domyślne” i komunikaty zapisu jak w
+Androidzie 3.0.2; różnice:
+
+- **Ekran ustawień jazd** zapisuje przyciskiem w dolnym pasku i „Zapisz” na górnym pasku (jak inne formularze iOS). Z
+  niezapisanymi zmianami znikają systemowy przycisk i gest „wstecz” — zastępuje je przycisk, który pyta o porzucenie zmian. Pasek
+  nie ma ikony stanu połączenia (jak pozostałe ekrany ustawień iOS).
+- **„Pobieraj pogodę do jazd”** działa od razu: włączenie i wyłączenie uruchamia w aplikacji obsługę zaległej pogody (po
+  włączeniu pobranie, po wyłączeniu żadne żądanie nie wychodzi, a zaległe jazdy dostają „pogoda wyłączona”). Android po
+  włączeniu planuje w tym celu zadanie w tle (WorkManager).
+- **Porównanie na ekranie „Konflikty”** w postaci czytelnej jak w Androidzie (nazwy konia i rodzaju treningu, obiekty bez zapisu
+  JSON, pola techniczne pominięte) dotyczy rekordów jazd: ustawień, parametrów konia i nagrania; pozostałe rekordy iOS pokazuje
+  jak dotąd.
+- **Duży tekst**: przy rozmiarach tekstu z ułatwień dostępu wiersz tabeli jazd (nazwa — wartość) układa wartość pod nazwą.
+
+### 12.14 Raport „Analiza jazd”
+
+Filtry, kolejność i treść sekcji, teksty, puste stany, wzmianka „Z nagraniem” w innych raportach, zawartość CSV i PDF oraz
+rozstrzyganie „z programu czy z telefonu” jak w Androidzie 3.0.2; różnice:
+
+- **Odświeżanie**: raport wczytuje się od nowa po zmianie filtrów, po powrocie na ekran, po nowych danych pobranych z programu
+  i po „Spróbuj ponownie” na karcie błędu. Jak w pozostałych raportach iOS nie ma przycisku „Wczytaj raport ponownie” na górnym
+  pasku.
+- **Zmiana filtrów**: do czasu raportu dla nowych filtrów zamiast poprzedniego jest wskaźnik postępu, a eksport jest wyłączony
+  (Android zostawia poprzedni raport ze wskaźnikiem w karcie filtrów, a eksport wczytuje raport od nowa).
+- **Napisy na wykresach** (osie, legenda) rosną z rozmiarem tekstu tylko do XXXL, bez rozmiarów dostępności — większe
+  nachodzą na siebie; liczby są też w kartach sekcji i w opisie dla VoiceOver.
+- **„Mapa tras”** to mapa satelitarna MapKit bez gestów. MapKit jest w systemie zawsze, więc nie ma komunikatu „Mapa
+  niedostępna” ani rysunku tras zastępującego mapę (Android bez klucza map albo Usług Google Play).
+- **Filtry** w arkuszu to systemowe listy wyboru (koń, jeździec, rodzaj treningu, okres), jak w pozostałych raportach iOS.
+
+### 12.15 Pobieranie nagrań, tras, profili i ustawień jazd
+
+Pełny eksport 1.6 z trasami, lista nagrań `GET training-recordings?updatedSince=…` przed zapisem stempla (punkt z pierwszej strony,
+w razie braku chwila odczytu − 5 min, `deleted[]`: kosz albo trwałe usunięcie), odświeżanie ustawień jazd tylko po udanej liście,
+serwer 2.x bez kolekcji jazd (pełne pobranie nie usuwa nagrań, tras, profili ani ustawień) oraz dopobieranie tras nagrań `Synced`
+bez trasy albo ze starszą trasą (najnowsze jazdy pierwsze, najwyżej 300 na przebieg, przerwanie po awarii sieci, 404/409 i trasa
+ucięta pomijane) jak w Androidzie 3.0.2. „Tylko przez Wi‑Fi” dotyczy wyłącznie dopobierania tras w tle (jak pobieranie plików);
+trasa potrzebna od razu na ekranie (mapa, przycięcie, przeliczenie, GPX, „Mapa tras”) jest pobierana zwykłym żądaniem, także
+w sieci komórkowej — jak w Androidzie. Różnice:
+
+- **Stara trasa nie jest używana.** Gdy trasa w telefonie jest starsza niż zsynchronizowane nagranie (nagranie zmienione
+  w programie), mapa, przycięcie, przeliczenie, GPX, pogoda i „Mapa tras” pobierają trasę bieżącej wersji; gdy pobranie się nie uda,
+  trasa jest „niedostępna” — nic nie jest liczone ani wysyłane ze starych punktów. Android pokazuje i przelicza wtedy starą trasę.
+- **Limit rozpiętości nagrania**: przycięcie i przeliczenie odrzucają nagranie dłuższe niż 7 dni (od początku trasy do końca
+  jazdy), zanim powstanie tablica okien 5 s — przycięcie jako „za mało trasy”, przeliczenie komunikatem o błędzie liczenia. Chroni przed ogromną alokacją przy uszkodzonym czasie; Android limitu
+  nie ma.
+- **Praca w tle**: zadanie `BGProcessingTask` `pl.glapa.horsely.tracks` (wymaga sieci) zamiast `WorkManager`; na pierwszym planie
+  dopobieranie rusza od razu po odświeżeniu i przy starcie. Zamiast 8 ponowień z wydłużanym odstępem — kolejne zgłoszenie za 15 min,
+  dopóki zostają trasy do pobrania (iOS i tak uruchamia zadania „w miarę możliwości”).
+- **Zapis pobranej trasy** na ekranie (mapa, raport) jest warunkowy jak w pracy w tle: nie nadpisuje trasy równie nowej albo
+  nowszej zapisanej w międzyczasie (Android zapisuje bez warunku).
+- **Kontrola gzip** (`ZkTrack.isIntact`) sprawdza kompletny strumień deflate bez sumy CRC i długości — tak jak Android, który
+  toleruje „Corrupt GZIP trailer”; dekodowanie trasy do mapy i statystyk nadal sprawdza sumę.
+
+### 12.16 Przejścia trybów z nagraniami, blokada niezapisanej jazdy i sprzątanie plików jazd
+
+Jak w Androidzie 3.0.2 (`RideSessionGuard`, `ModeSwitcher`, `MaintenanceTasks.sweepRideMedia`): przejście online → samodzielny
+zachowuje nagrania, trasy, profile jazd koni i ustawienia jazd jako dane telefonu (`Local`); przejście samodzielny → online
+zastępuje je razem z trasami, a oba okna ostrzeżenia dopisują „Zniknie też N jazd z trasą — to jedyna kopia trasy.”
+(`work_mode_online_rides`, tylko gdy w telefonie są nagrania). Ostrzeżenia przed odtworzeniem kopii i o kopii bez hasła już
+wspominają trasy jazd. Niezapisana jazda (nagrywanie, pauza, przerwane nagranie albo jazda zakończona, a niezapisana) blokuje
+zmianę trybu w obu kierunkach, odtworzenie kopii i „Rozłącz” — komunikatami „Zakończ nagrywanie jazdy, zanim …” / „Zapisz lub
+odrzuć nagraną jazdę, zanim …” ze `strings.xml`; operacja nie rusza wtedy żadnych danych ani klucza. Zamiatacz plików jazd działa
+przy starcie i po „Rozłącz”: usuwa pliki leżące bezpośrednio w `ride-media/`, do których nie odwołuje się żadna sesja i które są
+starsze niż godzina; przy czekającej sesji albo błędzie jej odczytu nie robi nic; `ride-media/kept/` (jedyna kopia zdjęć
+odrzuconej jazdy) nie jest sprzątany nigdy. Różnice:
+
+- **Strażnik sprawdzany dwa razy.** Ekrany pytają przed otwarciem okna (blokada zamiast ostrzeżenia), a usługi
+  (`PairingService.commit/switchToStandalone/disconnect`, `BackupService.apply`) jeszcze raz, PIERWSZE, przed jakąkolwiek
+  zmianą — także przed wyrejestrowaniem push i zapisem nowego klucza. Nagrywanie rozpoczęte w trakcie pobierania danych przed
+  przejściem na tryb samodzielny albo między potwierdzeniem a „OK” w „Rozłącz” kończy się oknem blokady, nie zmianą danych.
+- **Blokada odtworzenia kopii** jest komunikatem w oknie odtwarzania (z ekranu „Kopia zapasowa” i z wyboru trybu), sprawdzanym
+  przed rozpakowaniem pliku; blokada przy parowaniu, które zastępuje dane telefonu, jest komunikatem kreatora parowania.
+- **Osierocone katalogi kolejki plików.** Zamiatacz usuwa też katalogi `Outbox/<id operacji>` bez operacji w kolejce, starsze niż
+  godzina (zostają po zabiciu procesu między przygotowaniem pliku a zatwierdzeniem zapisu i po wysłanych operacjach — wysyłka
+  usuwa plik, a nie katalog). Gdy kolejki nie da się odczytać, nic nie jest usuwane. Android przechowuje pliki kolejki inaczej
+  i tego kroku nie ma.
+- **Nie sprzątane (świadoma luka, jak w Androidzie 3.0.2):** duble w `ride-media/kept/` po zabiciu procesu w trakcie „Anuluj”
+  (zachowanie jedynej kopii ma pierwszeństwo przed miejscem) oraz przypięty plik `Files/<id załącznika>/original.*` (i miniatura)
+  po zabiciu procesu między przeniesieniem pliku do magazynu a zatwierdzeniem zapisu w trybie samodzielnym — nie ma wiersza
+  `local_file`, więc nie obejmuje go limit pamięci podręcznej. Taki plik zostaje do odtworzenia kopii (`LocalFileStore.retain`,
+  Android `LocalFiles.retainOnly`) albo do usunięcia danych aplikacji; może nieść położenie w EXIF. Zamiatacz tego katalogu nie
+  przegląda, bo błędnie uznana sierota oznaczałaby utratę pliku użytkownika.
+- **Liczba wpisów** w oknach przejścia samodzielny → online liczy rodzaje wpisów jak Android (wizyty, notatki, treningi, zakupy,
+  zawody i starty), bez nagrań, profili i ustawień jazd — nagrania są wymienione osobno.
+
+### 12.17 Załączniki treningów — różnice
+
+Reguły, limity, metadane i kolejka jak w Androidzie 3.0.2 (`ZAT`); różnice:
+
+- **Gdzie się dodaje.** Załączniki treningu (jak załączniki każdego innego wpisu) dodaje się w sekcji „Załączniki” na ekranie
+  szczegółów wpisu (US3.0-1), nie w formularzu nowego wpisu ani w jego edycji. Android pokazuje sekcję także w formularzu nowego
+  treningu (FR-M-ZAT-01) i ukrywa ją w edycji. Jazda zapisana z ekranu zakończenia dostaje załączniki z jazdy w tym samym zapisie
+  (12.19).
+- **Film.** Przygotowanie (720p, miniatura) rusza w procesie aplikacji po dodaniu i przy starcie oraz w zadaniu
+  `BGProcessingTask` `pl.glapa.horsely.video`; iOS nie pokazuje powiadomienia z postępem (Android: `VideoPrepareWorker`
+  z powiadomieniem), nagłówek „Przygotowuję film…” jest tylko w aplikacji. Preset `AVAssetExportPreset1280x720` dopasowuje film do
+  ramki 1280 × 720 z zachowaniem orientacji — dla nietypowych proporcji wynik może się różnić od `Media3`. Wybór „Wyślij oryginał”
+  (filmy < 100 MB) jest w arkuszu po wskazaniu filmu, bo iOS nie ma sekcji plików oczekujących w formularzu.
+- **Przerwane przekodowanie.** Przerwanie eksportu przez system (`AVError` −11847, −11818, −11819) jest traktowane jak anulowanie:
+  operacja zostaje `Held`, źródło zostaje. Poza trwającym procesem nic nie wznawia przygotowania — film czeka z „Przygotowuję film…” do
+  następnego uruchomienia aplikacji albo zadania w tle (zadanie nie zgłasza się samo po wygaśnięciu).
+- **Film, którego nie da się przygotować** (odrzucony przez limity albo nieudany eksport), przechodzi w „Wymaga poprawy” jak
+  w Androidzie, ale jego źródło nie jest kasowane — trafia do `ride-media/kept/` (film z jazdy bywa w kolejce jedyną kopią).
+- **Metadane.** Zdjęcie zrobione aparatem aplikacji (`UIImagePickerController`) nie ma EXIF, więc nie dostaje czasu ani miejsca
+  wykonania; zdjęcia i filmy z galerii (`PhotosPicker`) niosą je tylko wtedy, gdy selektor je podał. Parser położenia filmu przyjmuje
+  także przyrostek `CRSWGS_84` (zapis iPhone'a), a data filmu — ISO 8601 z przesunięciem. Współrzędne poza zakresem WGS84 są
+  pomijane (para zostaje bez miejsca, czas wykonania zostaje); Android sprawdza zakres warunkiem `require`.
+
+### 12.18 Nagrywanie jazdy — start, ekran, wznawianie, Live Activity
+
+Reguły i teksty jak w Androidzie 3.0.2; różnice (uzupełnienie 12.3 i 12.5):
+
+- **Pauza** wyłącza GPS i akcelerometr, ale `CLBackgroundActivitySession` zostaje, żeby „Wznów” z ekranu blokady mogło ponownie
+  uruchomić lokalizację w tle; niebieski wskaźnik lokalizacji zostaje w pauzie i znika po „Zakończ”.
+- **Przesunięcie aplikacji** kończy się `applicationWillTerminate` (system daje ≈ 2 s): sesja staje się przerwaną, a przy
+  następnym starcie jest „Zapisz / Odrzuć”. Zamknięcie przez system nie woła tej metody i jazda jest wznawiana w tle według 12.3
+  (zapis końcowy nieudany po dwóch próbach też zostawia sesję przerwaną, nie nagrywającą).
+- **Postój.** Aktualizacja lokalizacji z flagą bezruchu (`isStationary`) nie jest uznawana za zanik GPS: co sekundę powtarzany jest
+  ostatni punkt z prędkością 0 (dystans bez zmian), więc postój dłuższy niż 30 s nie daje fałszywego „Słaby sygnał GPS”. Koniec
+  strumienia lokalizacji jest ponawiany do 3 razy, każdy raz po odstępie 1 s (bez odstępu ponowienia wyczerpałyby się w jednej chwili;
+  pauza albo koniec jazdy w tym czasie odwołuje ponowienie), potem sesja jest przerywana z wpisem w dzienniku. Cofnięcie zgody albo przejście
+  na lokalizację przybliżoną w trakcie jazdy przerywa sesję bez utraty punktów (`fullAccuracyPurposeKey` nie jest używany, bo wymaga
+  dodatkowego klucza w `Info.plist`; przybliżona lokalizacja blokuje start — 12.3).
+- **Słaby GPS** jest dodatkowo powiadomieniem lokalnym (zdejmowanym po powrocie sygnału); Android pokazuje go tylko w stałym
+  powiadomieniu usługi.
+- **Przed pierwszym startem** system pyta o lokalizację, a — raz — o powiadomienia (ostrzeżenia, „przerwane nagrywanie”). Nie ma
+  osobnego ekranu powiadomień ani kroku optymalizacji baterii (w Androidzie opisują stałe powiadomienie usługi i baterię, których
+  na iOS nie ma — jest Live Activity), a przy odmowie lokalizacji ekran ma
+  tylko nagłówek i „Otwórz ustawienia” — bez wskazówki `ride_location_denied_hint` (opisuje ścieżkę ustawień Androida).
+- **Odzyskiwanie przy starcie**: alert ma także „Anuluj” (odpowiednik zamknięcia okna Androida stuknięciem obok; jazda czeka do
+  następnego uruchomienia). „Odrzuć” — z alertu przy starcie i z pytania na ekranie startu jazdy — najpierw zapisuje zdjęcia i filmy
+  z jazdy do galerii, a bez zgody albo przy błędzie zapisu zostawia je w `ride-media/kept/` (komunikat `ride_discard_kept_failed`),
+  dopiero potem usuwa jazdę — jak „Anuluj” na ekranie zakończenia i Android (`RideRecoveryDialog.discardSession`, tekst
+  `ride_recovery_discard_text_gallery`). Gdy listy plików jazdy nie da się odczytać, odrzucenie przerywa się z komunikatem, a jazda
+  wraca do pytania.
+- **Pasek NAG-01** na Pulpicie i w dziale Treningi jest przypięty nad przewijaną listą (`safeAreaInset`) i nie odjeżdża z nią — jak
+  w Androidzie; bez trwającej jazdy nie zajmuje miejsca.
+- **Lista koni.** Wybór konia przy starcie nie ma listy „ostatnio używanych koni” (`HorsePicker` iOS jej nie ma).
+- **Live Activity** (uzupełnienie 12.5): aktywność powstaje tylko na pierwszym planie (`Activity.request` w tle jest niemożliwe);
+  jazda wznowiona w tle bez żywej aktywności trwa bez niej do następnego startu. Przy starcie aplikacja kończy aktywności, których nie ma
+  czego wznawiać, a przejmuje tylko aktywność tej samej jazdy z tym samym koniem (nazwa konia jest niezmienna w aktywności).
+  Przycisk, gdy jazda już nie trwa, nic nie robi i zostawia wpis w dzienniku diagnostycznym (bez nazwy konia i współrzędnych) — brak
+  tekstu w `strings.xml`. „Zakończ” z ekranu blokady otwiera aplikację na ekranie zakończenia jazdy. Wyłączone Live Activity w Ustawieniach
+  systemu nie przeszkadza w nagrywaniu (wpis w dzienniku).
+
+### 12.19 Zakończenie jazdy i zapis treningu
+
+Ekran zakończenia, formularz z danymi jazdy, przycinanie, „Anuluj” i teksty jak w Androidzie 3.0.2; różnice:
+
+- **Jedna transakcja.** Trening, nagranie, trasa, załączniki i zamknięcie sesji jazdy powstają w jednej transakcji bazy; nie ma
+  `resumeRideSave` ani znacznika postępu `ride-save:`. Drugi zapis tej samej jazdy kończy się błędem „sesja już zapisana”
+  (drugi trening nie powstaje); podwójne dotknięcie „Zapisz” blokuje przycisk. Przygotowanie filmów rusza dopiero po zatwierdzeniu
+  transakcji (12.17). Źródło nagrania ma `platform = "ios"`.
+- **Przycinanie** ma dwa suwaki („Usuń z początku”, „Usuń z końca”) zamiast `RangeSlider`; podgląd statystyk przelicza się po
+  puszczeniu suwaka (raz, w stanie ekranu), a ślad podglądu ma kolory chodów jak w Androidzie.
+- **Wyjście z błędu.** Gdy ekranu zakończenia nie da się wczytać albo odrzucenie się nie uda, ekran ma „Wstecz” (jazda z jednym
+  punktem — „Wróć” w oknie krótkiej jazdy): zamyka go bez zapisu i bez odrzucenia, a jazda wraca przy następnym starcie jako
+  „Zapisz / Odrzuć” (Android: strzałka „Wstecz” w `RideFinishFailed`).
+- **Galeria.** „Anuluj” zapisuje zdjęcia i filmy z jazdy do galerii przez `PHPhotoLibrary` z dostępem „tylko dodawanie”. Gdy nie ma
+  zgody albo zapis się nie uda, pliki zostają w `ride-media/kept/` (jedyna kopia; nigdy nie sprzątana — 12.16) z komunikatem, a
+  nie są kasowane. Tekst `ride_cancel_text_gallery` ze `strings.xml` Androida wspomina folder „Zarzadzanie konmi”, którego na iOS
+  nie ma (galeria iOS nie ma folderów aplikacji) — zmiana tekstu wymaga zmiany w Androidzie (zasada V).
+- **Żaden oryginał nie ginie po cichu.** Plik z jazdy, który nie stał się załącznikiem ani nie trafił do galerii lub `kept/`, nie jest
+  kasowany; błąd inny niż trwałe odrzucenie pliku przez politykę załączników przerywa zapis (jak Android). Odrzucony przez
+  politykę plik jest pomijany z wpisem w dzienniku, a `kept/` nie jest pokazywany użytkownikowi.
+- **Nieudany zapis końcowy punktów** (dwie próby) zostawia jazdę przerwaną z punktami zapisanymi do tej chwili i nie informuje, że
+  ostatnie punkty przepadły — `strings.xml` nie ma na to tekstu.
+- **Błędy akcji z alertu odzyskiwania i ekranu zakończenia** są pokazywane, nie połykane: „Zapisz” i „Zakończ” — `ride_save_failed`,
+  „Odrzuć” — `ride_stats_failed` (brak osobnego tekstu dla odrzucenia); w dzienniku zostaje tylko nazwa typu błędu.
+
+### 12.20 Obliczenia na uszkodzonych lub skrajnych danych
+
+Algorytmy (trasa, rytm, statystyki, przycinanie) są portami kodu Androida sprawdzanymi tymi samymi plikami wzorcowymi (12.4); tam,
+gdzie Kotlin zawija liczby albo rzuca wyjątek, iOS nie może się zatrzymać, więc:
+
+- Przycięcie i przeliczenie, których czas wychodzi poza `Int64`, kończą się komunikatem „Przycięcie zostawia mniej niż sekundę…”
+  albo błędem liczenia (Android zapisałby nagranie z czasem 0 albo wyjątkiem); wartość nieskończona lub poza zakresem przy
+  zaokrąglaniu statystyki daje 0 zamiast wyjątku. Limit 7 dni rozpiętości — 12.15.
+- Odczyt gzip przyjmuje jeden element z 8-bajtową stopką na końcu; śmieci po stopce są błędem sumy CRC (Android je ignoruje).
+  Bajty gzip z iOS różnią się od bajtów Androida (inny poziom kompresji) — porównuje się dokument po rozpakowaniu (12.4); Java
+  `GZIPInputStream` czyta gzip z iOS.
+- Kolejność nazw jeźdźców w „Analizie jazd” wynika z porównania `pl_PL` Foundation (`PolishNames`), a nie z `Collator` Javy.
+
+### 12.21 Zapis online, „Cofnij” i ograniczenia wspólne z Androidem
+
+- **„Cofnij” po usunięciu online** (uzupełnienie FR-M-UI-05 i 12.10): komunikat z „Cofnij” po usunięciu wpisu w trybie z serwerem
+  dotyczy tylko usunięć, które nie zmieniły kolejki. Gdy usunięcie wycofało z kolejki czekające operacje (w tym scalone
+  edycje i przesunięcia terminu) albo skasowało niewysłane pliki lub trasę nagrania, przycisku nie ma — „Cofnij” przywróciłoby
+  wpis bez tych danych. Usunięcie treningu online usuwa też czekające `PutRecording` jego nagrania i operacje jego załączników
+  (zostaje tylko usunięcie treningu). Android nie ma „Cofnij” dla usunięcia online.
+- **Ograniczenia zachowane z Androida 3.0.2** (iOS powtarza je świadomie; naprawa wymaga zmiany w obu aplikacjach — pytanie do
+  właściciela):
+  - nagranie, którego `PutRecording` zgłasza „ta sama zawartość co moja” (`sameAsMine`), jest uzgadniane przez `reconciler.updated`,
+    a nie przez `recordingPut`; „Przyjmij z programu” po `400` z błędem wersji zostawia osierocony wiersz pod lokalnym `id`;
+  - pogoda dołączona do czekającego utworzenia nagrania po utracie odpowiedzi zmienia treść i klucz idempotencji operacji —
+    program może odpowiedzieć „już istnieje” i pokazać zbędny konflikt; zapis pogody wznawia też operację „Wymaga poprawy”;
+  - wyczyszczenie `recordedRideTrainingTypeId` po `409` bywa uznane za zgodne z programem (porównywany jest podzbiór pól);
+  - zmiana ustawień jazd z synchronizacji w trakcie edycji ekranu bywa nadpisana po cichu;
+  - wiersz profilu konia może zostać `Pending` bez operacji; klucz bazowy profilu w `local_meta` nie jest czyszczony;
+- **„Cofnij” po zapisie** (FR-M-UI-05) nie jest oferowane, gdy zmiana została scalona z czekającą operacją (np. edycja treningu,
+  którego utworzenie czeka w kolejce, a od niego zależą nagranie i filmy) — cofnięcie usunęłoby całą czekającą operację. Cofnięcie
+  wymaga też, by każda operacja zapisu wciąż czekała w kolejce (`Pending`); inaczej „Cofnij” kończy się bez zmiany danych i bez komunikatu
+  (pasek po prostu znika; Android `WriteFlow` odmawia tak samo).
+- **„Rozłącz”** usuwa klucz programu dopiero po udanym wyczyszczeniu danych; nieudana transakcja zostawia klucz i dane (powiadomienia
+  push są wtedy już wyrejestrowane).
+- **Znane ograniczenia plików z jazdy** (świadome, do decyzji właściciela):
+  - zdjęcia z jazdy w niewysłanej kolejce przy „Odrzuć zmianę”, „Rozłącz” albo przejściu na tryb samodzielny nie trafiają do galerii
+    (są usuwane razem z operacją);
+  - przejście na tryb samodzielny kasuje niewysłane filmy z jazdy razem z kolejką;
+  - aparat jazdy nie ma limitu długości filmu — film 720p ≥ 100 MB, którego nie da się przygotować do wysyłki, trafia do
+    `ride-media/kept/` (12.17).
+
+### 12.22 Manifest prywatności i etykiety (3.0.0)
+
+- **`PrivacyInfo.xcprivacy`**: poza identyfikatorem urządzenia (powiadomienia push, [9.9](#99-powiadomienia-push-z-serwera-wersja-210)) deklaruje dokładną lokalizację
+  (`NSPrivacyCollectedDataTypePreciseLocation`) w celu „funkcjonalność aplikacji”, bez powiązania z tożsamością i bez śledzenia;
+  `NSPrivacyTracking` zostaje `false`, a lista domen śledzenia — pusta. Wymagane powody użycia API: `UserDefaults`
+  (`CA92.1`, `1C8F.1` — ustawienia w grupie aplikacji), znaczniki czasu plików (`C617.1` — sprzątanie plików jazd i skrzynki
+  udostępniania w kontenerze aplikacji), wolne miejsce na dysku (`E174.1` — ostrzeżenie o małej ilości miejsca przed zapisem plików).
+- **Co faktycznie wychodzi z telefonu.** Lokalizacja jest zapisywana tylko podczas nagrywania jazdy uruchomionego przez użytkownika
+  i trafia wyłącznie do programu użytkownika (nagranie z trasą), nie do żadnej usługi zewnętrznej. Do Open‑Meteo wychodzi wyłącznie
+  położenie zaokrąglone do 0,01° i dzień jazdy (z wyłącznikiem w Ustawieniach, 12.11) oraz — jak przy każdym połączeniu — adres IP
+  urządzenia. Żadna domena nie jest zadeklarowana jako śledząca. Kafle Apple Maps pobiera system (MapKit).
+- **Deklaracja jest ostrożnościowa**: lokalizacja nie trafia do usługi zewnętrznej, ale nagranie z trasą wychodzi do programu
+  użytkownika, a zaokrąglone położenie do Open‑Meteo.
+- **Etykiety „App Privacy”** w App Store Connect przy wydaniu 3.0.0 MUSZĄ zgadzać się z manifestem: dokładna lokalizacja i
+  identyfikator urządzenia, funkcjonalność aplikacji, niepowiązane z tożsamością, bez śledzenia. Przypomnienie dla właściciela
+  jest elementem wydania ([9.6](#96-dystrybucja)).

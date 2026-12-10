@@ -28,7 +28,8 @@ struct SaveBanner: View {
         .transition(.move(edge: .bottom).combined(with: .opacity))
         .accessibilityElement(children: .contain)
         .task {
-            try? await Task.sleep(for: .seconds(4))
+            // Anulowane czekanie (nowy baner podmienił ten przez `.id`, widok zniknął) nie zamyka banera — zamknąłby NOWY komunikat.
+            guard (try? await Task.sleep(for: .seconds(4))) != nil, !Task.isCancelled else { return }
             dismiss()
         }
     }

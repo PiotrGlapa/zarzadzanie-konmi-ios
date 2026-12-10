@@ -95,7 +95,7 @@ public struct ConflictResolver: Sendable {
     }
 
     private func keepAfterDelete(_ conflict: Conflict, _ operation: OutboxOperation, confirmed: Bool) async -> ResolveResult {
-        guard let path = RecordPaths.item(conflict.recordType, id: conflict.recordId, parentId: operation.text("competitionId")) else {
+        guard let path = RecordPaths.item(conflict.recordType, id: conflict.recordId, parentId: RecordPaths.parentId(conflict.recordType, payload: operation.payload)) else {
             return await restoreAsNew(conflict, operation)
         }
         // Najpierw: może rekord już jest w programie (przywrócony w poprzedniej, przerwanej próbie).
@@ -131,7 +131,8 @@ public struct ConflictResolver: Sendable {
 
     /// Rekordu nie ma w programie nawet w koszu: moja treść idzie jako nowy rekord z nowym `id`, zależne przepięte.
     private func restoreAsNew(_ conflict: Conflict, _ operation: OutboxOperation) async -> ResolveResult {
-        guard let kind = OperationKind.create(for: conflict.recordType) else {
+        // Nagranie jazdy nie ma `Create…` — ponowne utworzenie to `PutRecording` bez wersji bazowej.
+        guard let kind = OperationKind.create(for: conflict.recordType) ?? (conflict.recordType == .trainingRecording ? .putRecording : nil) else {
             return await acceptDeleted(conflict, operation, reason: "Rekordu nie da się odtworzyć w programie.")
         }
         let fresh = newId()
@@ -140,9 +141,16 @@ public struct ConflictResolver: Sendable {
             try await store.write { access in
                 try RecordReconciler.remap(access, sentId: operation.id, type: conflict.recordType, from: conflict.recordId, to: fresh, version: nil)
                 if let row = try access.get(conflict.recordType, id: conflict.recordId) {
+                    // Trasa nagrania przechodzi pod nowe `id` (usunięcie wiersza kasuje trasę starego).
+                    let track: StoredTrack? = row.type == .trainingRecording ? (try access.track(recordingId: row.id)) : nil
                     try access.deleteHard(row.type, id: row.id)
                     let decoded = try RecordCodec.decode(row.type, from: row.body.replacingOccurrences(of: conflict.recordId, with: fresh))
                     try access.upsert([try StoredRecord.of(decoded.withAudit(version: 1, updatedAt: decoded.updatedAt), syncState: .pending, dateKey: row.dateKey)])
+                    if var track {
+                        track.recordingId = fresh
+                        track.version = 0
+                        try access.putTrack(track)
+                    }
                 }
                 // Operacje odwołujące się do rekordu wysyłamy dopiero po jego ponownym utworzeniu.
                 for other in try access.operations() where other.id != operation.id && other.state.isUnsent && other.payload.containsString(fresh) {
@@ -179,6 +187,8 @@ public struct ConflictResolver: Sendable {
             try await store.write { access in
                 if let text = conflict.theirs, let theirs = try? RecordCodec.decode(conflict.recordType, from: text) {
                     let row = try access.get(conflict.recordType, id: conflict.recordId)
+                    // Trasa z telefonu odpowiada mojej wersji nagrania, nie tej z programu — pobierze się na żądanie.
+                    if conflict.recordType == .trainingRecording { try access.deleteTrack(recordingId: conflict.recordId) }
                     try access.upsert([try StoredRecord.of(theirs, syncState: .synced, dateKey: row?.dateKey ?? theirs.dateKey)])
                 }
                 try Self.discard(access, operation, dependentsFix: nil, at: moment)

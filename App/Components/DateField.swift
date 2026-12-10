@@ -26,6 +26,8 @@ struct DateField: View {
     @Binding var date: LocalDate?
     var maximum: LocalDate?
     var defaultSelection: LocalDate
+    /// Zablokowane pole (`.disabled`, np. data treningu z nagraniem) nie proponuje czyszczenia.
+    @Environment(\.isEnabled) private var isEnabled
 
     init(_ title: LocalizedStringKey, date: Binding<LocalDate?>, maximum: LocalDate? = nil, defaultSelection: LocalDate) {
         self.title = title
@@ -47,14 +49,16 @@ struct DateField: View {
                 )
                 .labelsHidden()
                 .environment(\.locale, Locale(identifier: "pl_PL"))
-                Button {
-                    date = nil
-                } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(HorselyColor.onSurfaceVariant)
+                if isEnabled {
+                    Button {
+                        date = nil
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(HorselyColor.onSurfaceVariant)
+                    }
+                    .buttonStyle(.plain)
+                    .frame(minWidth: Spacing.minTouchTarget, minHeight: Spacing.minTouchTarget)
+                    .accessibilityLabel(tr("date_clear"))
                 }
-                .buttonStyle(.plain)
-                .frame(minWidth: Spacing.minTouchTarget, minHeight: Spacing.minTouchTarget)
-                .accessibilityLabel(tr("date_clear"))
             } else {
                 Button(tr("date_pick")) { date = defaultSelection }
                     .frame(minHeight: Spacing.minTouchTarget)

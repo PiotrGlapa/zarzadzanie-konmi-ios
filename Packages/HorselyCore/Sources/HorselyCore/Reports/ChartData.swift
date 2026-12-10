@@ -221,6 +221,18 @@ public enum ChartDescriptions {
         "\(monthlyTitle), \(chart.months.count) mies.: " + chart.series.map { "\($0.name) — \(Formats.money($0.values.reduce(Money.zero, +)))" }.joined(separator: "; ")
     }
 
+    /// Słupki z dowolną wielkością (raport „Analiza jazd”): suma serii z jednostką `unit` pod tytułem `title`.
+    public static func bars(_ chart: StackedBarChart, title: String, unit: String) -> String {
+        "\(title), \(chart.months.count) mies.: " + chart.series.map { "\($0.name) — \(plain($0.values.reduce(Money.zero, +))) \(unit)" }.joined(separator: "; ")
+    }
+
+    /// Linie po datach (obciążenie tygodniowe, postęp kondycji): dla każdej serii liczba pomiarów i wartości od pierwszej do ostatniej.
+    public static func trend(_ title: String, series: [LineSeries], unit: String) -> String {
+        "\(title): " + series.map { item in
+            "\(item.name) — \(item.points.count) pomiarów, od \(plain(item.points.first?.value ?? .zero)) \(unit) do \(plain(item.points.last?.value ?? .zero)) \(unit)"
+        }.joined(separator: "; ")
+    }
+
     public static func pie(_ chart: PieChart) -> String {
         "\(shareTitle): " + chart.slices.map { "\($0.label) — \(percent($0.value, chart.total)) (\(Formats.money($0.value)))" }.joined(separator: "; ")
     }

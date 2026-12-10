@@ -147,9 +147,7 @@ struct PurchasesView: View {
     private func delete(_ purchase: LocalPurchase) {
         Task {
             if let saved = try? await environment.entries.delete(.purchase, id: purchase.id).saved {
-                environment.router.banner = BannerMessage(text: tr("entry_deleted")) {
-                    Task { try? await environment.entries.undo(saved.undo) }
-                }
+                environment.router.banner = BannerMessage(text: tr("entry_deleted"), saved: saved, entries: environment.entries)
             }
         }
     }

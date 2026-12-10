@@ -35,6 +35,8 @@ struct PairingFlowView: View {
     @State private var confirmCleartext: PairingRequest?
     @State private var confirmIssuer: (request: PairingRequest, summary: String)?
     @State private var saving = false
+    /// Niezapisana jazda zablokowała zastąpienie danych telefonu (Task 31): okno „Nie można teraz zmienić trybu”.
+    @State private var rideBlocked: RideBlockedError?
 
     var body: some View {
         NavigationStack {
@@ -49,6 +51,19 @@ struct PairingFlowView: View {
         // Zasłona w przełączniku aplikacji — klucz API i kod QR nie trafiają do podglądu.
         .overlay {
             if scenePhase != .active { HorselyColor.background.ignoresSafeArea() }
+        }
+        .alert(
+            tr(rideBlocked.flatMap { RideSessionGuard.titleKey($0.action) } ?? "work_mode_blocked_title"),
+            isPresented: Binding(get: { rideBlocked != nil }, set: { if !$0 { rideBlocked = nil } })
+        ) {
+            Button(tr("common_ok")) {
+                // Dane telefonu i tryb samodzielny bez zmian — kreator się zamyka (jak anulowanie); po zapisaniu albo odrzuceniu jazdy
+                // zmianę trybu można zacząć od nowa.
+                rideBlocked = nil
+                onFinish()
+            }
+        } message: {
+            Text(rideBlocked.map { tr($0.messageKey) } ?? "")
         }
         .alert(tr("pairing_cleartext_title"), isPresented: Binding(get: { confirmCleartext != nil }, set: { if !$0 { confirmCleartext = nil } })) {
             Button(tr("pairing_cleartext_confirm")) {
@@ -168,6 +183,10 @@ struct PairingFlowView: View {
                 if result.versionCheck == .newerThanTested { environment.settings.programVersionWarnedFor = result.programVersion }
                 let identity = try await environment.completePairing(request, result: result)
                 if identity == .match { onFinish() } else { step = .mismatch(identity) }
+            } catch let blocked as RideBlockedError {
+                // Niezapisana jazda (Task 31): dane telefonu i tryb samodzielny zostały bez zmian — okno blokady (krok wyniku nie
+                // pokazuje `error`).
+                rideBlocked = blocked
             } catch {
                 self.error = tr("pairing_error_other")
                 step = .explainer

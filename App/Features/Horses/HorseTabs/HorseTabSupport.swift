@@ -2,16 +2,32 @@ import HorselyCore
 import HorselyKit
 import SwiftUI
 
-/// Chip filtra (zakładki karty konia): zaznaczony w kolorze kontenera drugorzędnego.
+/// Chip filtra (zakładki karty konia) i wyboru jednej pozycji: zaznaczony w kolorze kontenera drugorzędnego.
 struct FilterChip: View {
-    let title: LocalizedStringKey
+    private let label: Text
     let selected: Bool
     let action: () -> Void
     var identifier: String?
 
+    /// Tekst z `strings.xml`.
+    init(title: LocalizedStringKey, selected: Bool, action: @escaping () -> Void, identifier: String? = nil) {
+        self.label = Text(title)
+        self.selected = selected
+        self.action = action
+        self.identifier = identifier
+    }
+
+    /// Tekst gotowy (np. nazwa pozycji słownika) — bez szukania w katalogu tekstów.
+    init(text: String, selected: Bool, identifier: String? = nil, action: @escaping () -> Void) {
+        self.label = Text(verbatim: text)
+        self.selected = selected
+        self.action = action
+        self.identifier = identifier
+    }
+
     var body: some View {
         Button(action: action) {
-            Text(title)
+            label
                 .font(.subheadline.weight(selected ? .semibold : .regular))
                 .padding(.horizontal, 12)
                 .frame(minHeight: Spacing.minTouchTarget - 4)

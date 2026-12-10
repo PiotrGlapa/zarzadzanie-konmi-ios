@@ -84,12 +84,16 @@ public struct PairingService: Sendable {
     let client: ApiClient
     let secrets: SecretStore
     let files: LocalFileStore?
+    let rideGuard: RideSessionGuard
 
-    public init(store: RecordStore, client: ApiClient, secrets: SecretStore, files: LocalFileStore? = nil) {
+    /// - Parameter rideGuard: niezapisana jazda blokuje zastąpienie danych telefonu, przejście na tryb samodzielny i „Rozłącz” (Task 31);
+    ///   domyślnie bez blokady (testy bez jazd).
+    public init(store: RecordStore, client: ApiClient, secrets: SecretStore, files: LocalFileStore? = nil, rideGuard: RideSessionGuard = RideSessionGuard(nil)) {
         self.store = store
         self.client = client
         self.secrets = secrets
         self.files = files
+        self.rideGuard = rideGuard
     }
 
     /// Sprawdza program pod adresem z kodu przed zapisem.
@@ -123,8 +127,10 @@ public struct PairingService: Sendable {
     }
 
     /// Zapisuje parowanie. `replacingStandaloneData` — zmiana trybu samodzielny → online: dane telefonu znikają w tej samej transakcji.
-    /// Zwraca wynik rozpoznania stajni dla niepustej kolejki (ponowne parowanie).
+    /// Zwraca wynik rozpoznania stajni dla niepustej kolejki (ponowne parowanie). Zastąpienie danych przy niezapisanej jeździe rzuca
+    /// `RideBlockedError` przed jakąkolwiek zmianą (klucz też nie jest zapisywany).
     public func commit(_ request: PairingRequest, result: PairingResult, replacingStandaloneData: Bool, now: Date = Date()) async throws -> StableIdentity {
+        if replacingStandaloneData { try await rideGuard.check(.switchMode) }
         try secrets.save(request.key)
         let addresses = request.addresses()
         let attachmentIds: [String] = try await store.write { access in
@@ -178,10 +184,11 @@ public struct PairingService: Sendable {
         }
     }
 
-    /// „Wyślij mimo to”: wstrzymane operacje wracają do kolejki.
+    /// „Wyślij mimo to”: wstrzymane operacje wracają do kolejki; film jeszcze zmniejszany do 720p czeka na koniec przygotowania (decyzja A10).
     public func release(now: Date = Date()) async throws {
         try await store.writeQuietly { access in
-            for op in try access.operations() where op.state == .held {
+            let preparing = try access.preparingOperationIds()
+            for op in try access.operations() where op.state == .held && !preparing.contains(op.id) {
                 try access.updateOperation(op.id, expected: [.held]) { current in
                     var next = current
                     next.state = .pending
@@ -204,8 +211,10 @@ public struct PairingService: Sendable {
     }
 
     /// „Rozłącz”: usunięcie klucza, pamięci, kolejki, konfliktów i adresów (przypomnienie o unieważnieniu klucza pokazuje ekran).
+    /// Przy niezapisanej jeździe rzuca `RideBlockedError` przed jakąkolwiek zmianą. Klucz znika dopiero po udanej transakcji (jak
+    /// w `switchToStandalone`): nieudane czyszczenie zostawia tryb online z kluczem, więc „Dane i tryb zostały bez zmian” jest prawdą.
     public func disconnect() async throws {
-        try? secrets.delete()
+        try await rideGuard.check(.disconnect)
         let attachmentIds: [String] = try await store.write { access in
             let ids = try access.query(.attachment, includeDeleted: true).map(\.id)
             try access.clear()
@@ -216,13 +225,15 @@ public struct PairingService: Sendable {
             try access.clearSyncState()
             return ids
         }
+        try? secrets.delete()
         if let files { for id in attachmentIds { files.delete(attachmentId: id) } }
     }
 
     /// Przejście online → samodzielny (T129, FR-TRB-06): dane z programu zostają w telefonie jako punkt startowy (rekordy `Local`,
     /// pliki załączników przypięte — poza limitem miejsca), niewysłane operacje i konflikty znikają, a z nimi adresy, stan pobierania
-    /// i klucz API. Jedna transakcja.
+    /// i klucz API. Jedna transakcja. Przy niezapisanej jeździe rzuca `RideBlockedError` przed jakąkolwiek zmianą.
     public func switchToStandalone() async throws {
+        try await rideGuard.check(.switchMode)
         try await store.write { access in
             access.state.dirty = true
             try access.db.execute(sql: "UPDATE local_record SET syncState = ?, baseVersion = NULL", arguments: [SyncState.local.rawValue])

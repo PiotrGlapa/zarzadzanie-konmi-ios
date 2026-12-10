@@ -1,0 +1,82 @@
+{
+  "rideCount": 2,
+  "distanceMeters": 14300,
+  "totalSeconds": 6243,
+  "months": [
+    {
+      "month": "2026-09",
+      "rideCount": 2,
+      "distanceMeters": 14300,
+      "totalSeconds": 6243,
+      "elevationGainM": 0,
+      "walkSeconds": 3183,
+      "trotSeconds": 3000,
+      "canterSeconds": 0,
+      "stoppedSeconds": 60,
+      "walkMeters": 4000,
+      "trotMeters": 10300,
+      "canterMeters": 0
+    }
+  ],
+  "load": [
+    {
+      "horseId": "burza",
+      "horseName": "Burza",
+      "parameters": {
+        "weightWalk": 1,
+        "weightTrot": 2,
+        "weightCanter": 3,
+        "climbPer10m": 1,
+        "warnPercent": 30,
+        "heavyRidePoints": 60,
+        "ownFields": []
+      },
+      "weeks": [ { "weekStart": "2026-09-14", "points": 153.1 } ],
+      "warnings": [
+        { "date": "2026-09-14", "last7DaysPoints": 131.0, "weeklyAverage28Days": 100.0, "limit": 130.0 },
+        { "date": "2026-09-18", "last7DaysPoints": 153.1, "weeklyAverage28Days": 117.8, "limit": 153.1 }
+      ]
+    }
+  ],
+  "condition": [
+    {
+      "month": "2026-09",
+      "trotAvgSpeedKmh": 12.36,
+      "trotAvgCadence": 145.00,
+      "canterAvgSpeedKmh": null,
+      "canterAvgCadence": null
+    }
+  ],
+  "rest": [
+    {
+      "horseId": "burza",
+      "horseName": "Burza",
+      "lastHeavyRideDate": "2026-09-18",
+      "daysSinceLastHeavyRide": 2,
+      "daysWithoutRide": 5
+    }
+  ],
+  "riders": [
+    {
+      "riderContactId": null,
+      "riderName": "Bez jeźdźca",
+      "rideCount": 2,
+      "distanceMeters": 14300,
+      "totalSeconds": 6243,
+      "walkSeconds": 3183,
+      "trotSeconds": 3000,
+      "canterSeconds": 0
+    }
+  ],
+  "records": {
+    "longestDistance": { "trainingId": "b7", "recordingId": "b7", "trainingDate": "2026-09-18", "horseId": "burza", "value": 8800 },
+    "longestDuration": { "trainingId": "b7", "recordingId": "b7", "trainingDate": "2026-09-18", "horseId": "burza", "value": 3783 },
+    "longestCanter": null,
+    "maxSpeed": { "trainingId": "b7", "recordingId": "b7", "trainingDate": "2026-09-18", "horseId": "burza", "value": 16.20 }
+  },
+  "routes": [
+    { "recordingId": "b6", "trainingId": "b6", "version": 1 },
+    { "recordingId": "b7", "trainingId": "b7", "version": 1 }
+  ],
+  "weather": []
+}

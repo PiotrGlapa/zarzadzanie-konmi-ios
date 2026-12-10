@@ -39,6 +39,8 @@ struct EntryDetailView: View {
     @State private var editing: EntryFormModel?
     @State private var confirmingDelete = false
     @State private var banner: BannerMessage?
+    /// Nagranie jazdy treningu (sekcja „Statystyki jazdy”); `nil` — to nie trening.
+    @State private var ride: RideDetailModel?
 
     private var kind: FormKind? { FormKind(recordType: route.recordType) }
 
@@ -71,6 +73,21 @@ struct EntryDetailView: View {
         contacts = (try? await environment.entries.allContacts()) ?? []
         competitions = (try? await environment.entries.competitions()) ?? []
         isLoaded = true
+        await loadRide()
+    }
+
+    /// Model nagrania żyje tak długo jak ekran; zmiana konia treningu (po usunięciu nagrania) tworzy nowy, bo od konia zależą parametry.
+    private func loadRide() async {
+        guard let training = record as? LocalTraining else {
+            ride = nil
+            return
+        }
+        if ride?.trainingId != training.id || ride?.horseId != training.horseId {
+            ride = RideDetailModel(
+                trainingId: training.id, horseId: training.horseId, recordings: environment.recordings, parameters: environment.currentHorseParameters
+            )
+        }
+        await ride?.reload()
     }
 
     private func draft(_ record: any LocalRecord) -> EntryDraft {
@@ -100,7 +117,10 @@ struct EntryDetailView: View {
                 ForEach(Array(FormSpec.sections(for: kind).enumerated()), id: \.offset) { _, section in
                     sectionView(section, kind: kind, draft: draft, record: record)
                 }
-                if let owner = Self.attachmentOwner(record) {
+                if let ride, let training = record as? LocalTraining {
+                    TrainingRideSection(model: ride, gpx: gpxInfo(training)) { banner = $0 }.id(ObjectIdentifier(ride))
+                }
+                if let owner = Self.attachmentOwner(record, mode: environment.workMode, capabilities: environment.capabilities) {
                     AttachmentsSection(owner: owner).padding(.top, Spacing.beforeSection)
                 }
                 actions(record, kind)
@@ -115,7 +135,7 @@ struct EntryDetailView: View {
         }
         .sheet(item: $editing) { model in
             EntryFormView(model: model) { saved, _ in
-                banner = BannerMessage(text: tr("entry_updated")) { Task { try? await environment.entries.undo(saved.undo) } }
+                banner = BannerMessage(text: tr("entry_updated"), saved: saved, entries: environment.entries)
             }
             .environment(environment)
         }
@@ -127,8 +147,9 @@ struct EntryDetailView: View {
         }
     }
 
-    /// Wpisy, które mogą mieć załączniki (rodzaje właściciela programu).
-    static func attachmentOwner(_ record: any LocalRecord) -> AttachmentOwner? {
+    /// Wpisy, które mogą mieć załączniki (rodzaje właściciela programu). Trening — tylko gdy telefon oferuje załączniki treningu: tryb
+    /// samodzielny albo program z `trainingAttachments` (ZAT-06); inaczej sekcja jest ukryta.
+    static func attachmentOwner(_ record: any LocalRecord, mode: WorkMode, capabilities: ProgramCapabilities) -> AttachmentOwner? {
         let type: AttachmentOwnerType
         switch record.recordType {
         case .vetVisit: type = .vetVisit
@@ -139,6 +160,9 @@ struct EntryDetailView: View {
         case .competitionStart: type = .competitionStart
         case .purchase: type = .purchase
         case .note: type = .note
+        case .training:
+            guard trainingAttachmentsAvailable(mode: mode, capabilities: capabilities) else { return nil }
+            type = .training
         default: return nil
         }
         return AttachmentOwner(type: type, id: record.id, horseId: record.primaryHorseId)
@@ -153,7 +177,7 @@ struct EntryDetailView: View {
         let id = route.id
         Task {
             if let saved = (try? await environment.entries.delete(type, id: id))?.saved {
-                environment.router.banner = BannerMessage(text: tr("entry_deleted")) { Task { try? await environment.entries.undo(saved.undo) } }
+                environment.router.banner = BannerMessage(text: tr("entry_deleted"), saved: saved, entries: environment.entries)
                 dismiss()
             }
         }
@@ -180,6 +204,14 @@ struct EntryDetailView: View {
             .accessibilityIdentifier("entry-delete")
         }
         .padding(.top, Spacing.beforeSection)
+    }
+
+    /// Koń, rodzaj i data treningu dla pliku GPX; nieznana nazwa to identyfikator, jak w Androidzie (`EntryLookups`).
+    private func gpxInfo(_ training: LocalTraining) -> RideGpxInfo {
+        RideGpxInfo(
+            horse: horseName(training.horseId) ?? training.horseId, trainingType: item(training.trainingTypeId) ?? training.trainingTypeId,
+            date: training.trainingDate
+        )
     }
 
     // MARK: Sekcje

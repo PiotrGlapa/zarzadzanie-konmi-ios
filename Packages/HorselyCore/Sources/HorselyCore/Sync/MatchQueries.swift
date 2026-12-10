@@ -92,7 +92,8 @@ public struct MatchSpec: Equatable, Sendable {
             // Klucz dopasowania nowego konia: imię + numer paszportu (FR-SYN2-05).
             return MatchSpec(path: "horses", query: q(("q", t("name"))), paged: true, detail: false,
                              fields: [.text("name"), .text("passportNumber")], sha256: nil)
-        case .completeReminder, .dismissReminder, .updateRecord, .rescheduleReminder, .deleteRecord:
+        case .completeReminder, .dismissReminder, .updateRecord, .rescheduleReminder, .deleteRecord,
+             .putRecording, .putRideDefaults, .putHorseRideProfile:
             return nil
         }
     }

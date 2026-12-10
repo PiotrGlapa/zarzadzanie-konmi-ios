@@ -178,7 +178,9 @@ struct OutboxProcessorTests {
         let setup = try makeSetup(capabilities: ProgramCapabilities(names: ["idempotencyKey"]))
         setup.program.on("POST", "notes", .json(201, #"{"id":"srv-n1"}"#))
         try await enqueue(setup, id: "op-1", kind: .createNote, payload: note("n1"), record: "n1")
-        guard case .sent = await setup.processor.sendNow("op-1") else { Issue.record("brak „Zapisano”"); return }
+        // Limit z zapasem: przy równoległych testach na runnerze CI szybka odpowiedź zaślepki przekraczała 1 s (Task 31) — sprawdzamy
+        // ścieżkę „Zapisano”, a granicę limitu pokazuje wolna odpowiedź niżej (0,3 s).
+        guard case .sent = await setup.processor.sendNow("op-1", timeout: 30) else { Issue.record("brak „Zapisano”"); return }
 
         let slow = try makeSetup(capabilities: ProgramCapabilities(names: ["idempotencyKey"]))
         slow.program.on("POST", "notes", .delayed(2, 201, #"{"id":"srv-n2"}"#))
@@ -190,7 +192,8 @@ struct OutboxProcessorTests {
         let setup = try makeSetup(capabilities: ProgramCapabilities(names: ["idempotencyKey"]))
         setup.program.on("POST", "notes", .json(400, #"{"title":"Błąd","errors":{"title":["Tytuł jest wymagany"]}}"#))
         try await enqueue(setup, id: "op-1", kind: .createNote, payload: note("n1", title: ""), type: nil, record: nil)
-        guard case let .rejected(problem) = await setup.processor.sendNow("op-1") else { Issue.record("brak odrzucenia"); return }
+        // Limit z zapasem (zob. wyżej) — sprawdzamy powrót do formularza, nie czas.
+        guard case let .rejected(problem) = await setup.processor.sendNow("op-1", timeout: 30) else { Issue.record("brak odrzucenia"); return }
         #expect(problem.errors["title"] == ["Tytuł jest wymagany"])
         #expect(try await state(setup, "op-1") == nil)
     }

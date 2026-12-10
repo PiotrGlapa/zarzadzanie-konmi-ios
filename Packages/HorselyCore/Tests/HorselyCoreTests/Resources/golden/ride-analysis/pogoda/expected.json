@@ -1,0 +1,91 @@
+{
+  "rideCount": 7,
+  "distanceMeters": 8300,
+  "totalSeconds": 5106,
+  "months": [
+    {
+      "month": "2026-10",
+      "rideCount": 7,
+      "distanceMeters": 8300,
+      "totalSeconds": 5106,
+      "elevationGainM": 0,
+      "walkSeconds": 5106,
+      "trotSeconds": 0,
+      "canterSeconds": 0,
+      "stoppedSeconds": 0,
+      "walkMeters": 8300,
+      "trotMeters": 0,
+      "canterMeters": 0
+    }
+  ],
+  "load": [
+    {
+      "horseId": "iskra",
+      "horseName": "Iskra",
+      "parameters": {
+        "weightWalk": 1,
+        "weightTrot": 2,
+        "weightCanter": 3,
+        "climbPer10m": 1,
+        "warnPercent": 30,
+        "heavyRidePoints": 60,
+        "ownFields": []
+      },
+      "weeks": [
+        { "weekStart": "2026-09-28", "points": 55.1 },
+        { "weekStart": "2026-10-05", "points": 30.0 }
+      ],
+      "warnings": []
+    }
+  ],
+  "condition": [
+    {
+      "month": "2026-10",
+      "trotAvgSpeedKmh": null,
+      "trotAvgCadence": null,
+      "canterAvgSpeedKmh": null,
+      "canterAvgCadence": null
+    }
+  ],
+  "rest": [
+    {
+      "horseId": "iskra",
+      "horseName": "Iskra",
+      "lastHeavyRideDate": null,
+      "daysSinceLastHeavyRide": null,
+      "daysWithoutRide": 24
+    }
+  ],
+  "riders": [
+    {
+      "riderContactId": "anna",
+      "riderName": "Anna Nowak",
+      "rideCount": 7,
+      "distanceMeters": 8300,
+      "totalSeconds": 5106,
+      "walkSeconds": 5106,
+      "trotSeconds": 0,
+      "canterSeconds": 0
+    }
+  ],
+  "records": {
+    "longestDistance": { "trainingId": "w1", "recordingId": "w1", "trainingDate": "2026-10-01", "horseId": "iskra", "value": 1830 },
+    "longestDuration": { "trainingId": "w1", "recordingId": "w1", "trainingDate": "2026-10-01", "horseId": "iskra", "value": 1200 },
+    "longestCanter": null,
+    "maxSpeed": { "trainingId": "w3", "recordingId": "w3", "trainingDate": "2026-10-03", "horseId": "iskra", "value": 9.10 }
+  },
+  "routes": [
+    { "recordingId": "w1", "trainingId": "w1", "version": 1 },
+    { "recordingId": "w2", "trainingId": "w2", "version": 1 },
+    { "recordingId": "w3", "trainingId": "w3", "version": 1 },
+    { "recordingId": "w4", "trainingId": "w4", "version": 1 },
+    { "recordingId": "w5", "trainingId": "w5", "version": 1 },
+    { "recordingId": "w6", "trainingId": "w6", "version": 1 },
+    { "recordingId": "w7", "trainingId": "w7", "version": 1 }
+  ],
+  "weather": [
+    { "band": "<5", "rideCount": 1, "avgLoadPoints": 20.0, "avgMovingSpeedKmh": 5.50 },
+    { "band": "5-15", "rideCount": 2, "avgLoadPoints": 10.1, "avgMovingSpeedKmh": 6.63 },
+    { "band": ">25", "rideCount": 1, "avgLoadPoints": 15.0, "avgMovingSpeedKmh": null }
+  ]
+}

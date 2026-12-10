@@ -17,6 +17,8 @@ final class EntryFormModel {
     var warnings: [String: [String]] = [:]
     var failure: String?
     var isSaving = false
+    /// Formularz zablokowany przez ekran nad nim (Task 21: trwa odrzucanie jazdy) — „Zapisz” nic nie robi.
+    var isLocked = false
     var showMore = false
 
     private(set) var dictionaries: [LocalDictionaryItem] = []
@@ -25,9 +27,19 @@ final class EntryFormModel {
     private(set) var isLoaded = false
 
     var amountSuggestion = AmountSuggestion()
+    /// Formularz treningu z jazdy (Task 21, NAG-20): jazda zapisywana razem z treningiem (`rideSaver`) zamiast samego treningu.
+    private(set) var ride: FinishedRide?
+    @ObservationIgnored var rideSaver: ((TrainingInput, FinishedRide) async throws -> EntrySaved)?
+    /// Czas treningu ostatnio wpisany z jazdy — gdy użytkownik go zmienił, przycięcie jazdy już go nie nadpisuje.
+    @ObservationIgnored private var rideDuration: String?
     @ObservationIgnored private var editedTraining: Set<SuggestedField> = []
     @ObservationIgnored private var nextVisitEdited = false
     @ObservationIgnored private var baseline: EntryDraft
+
+    /// Edytowany trening ma nagranie jazdy (NAG-25).
+    private(set) var recordingLocked = false
+    /// Konia i daty nie da się zmienić: formularz z jazdy albo trening z nagraniem (nagranie ma je w swoich kolumnach).
+    var horseAndDateLocked: Bool { ride != nil || recordingLocked }
 
     var isEditing: Bool { editing != nil }
     var isDirty: Bool { draft != baseline }
@@ -64,6 +76,32 @@ final class EntryFormModel {
         }
     }
 
+    /// Nowy trening z jazdy (NAG-20): koń, data = dzień startu w strefie `zone`, rodzaj = pozycja z ustawień jazd, o ile jest aktywna (inaczej
+    /// puste), czas = czas jazdy bez pauz zaokrąglony do minut. Jeździec, trener i koszt dochodzą z ostatniego treningu konia (`load`),
+    /// reszta zostaje pusta.
+    static func forRide(
+        _ ride: FinishedRide, zone: TimeZone, defaults: RideDefaults, types: [LocalDictionaryItem], now: LocalDateTime,
+        saver: @escaping (TrainingInput, FinishedRide) async throws -> EntrySaved
+    ) -> EntryFormModel {
+        let date = ride.trainingDate(zone: zone)
+        let model = EntryFormModel(kind: .training, horseId: ride.horse.id, today: date, now: now)
+        model.draft.trainingTypeId = TrainingSuggestions.recordedRideTypeId(defaults.recordedRideTrainingTypeId, types: types)
+        model.draft.duration = ride.durationMinutes.map(String.init) ?? ""
+        model.rideDuration = model.draft.duration
+        model.ride = ride
+        model.rideSaver = saver
+        model.baseline = model.draft
+        return model
+    }
+
+    /// Jazda się zmieniła (przycięcie): czas treningu idzie za nią, chyba że użytkownik wpisał go ręcznie.
+    func onRideChanged(_ changed: FinishedRide) {
+        ride = changed
+        guard draft.duration == rideDuration else { return }
+        draft.duration = changed.durationMinutes.map(String.init) ?? ""
+        rideDuration = draft.duration
+    }
+
     /// Nowy zakup z danych poprzedniego („Powtórz zakup”): dzisiejsza data, reszta jak w oryginale.
     static func repeating(_ purchase: LocalPurchase, today: LocalDate, now: LocalDateTime) -> EntryFormModel {
         let model = EntryFormModel(kind: .purchase, today: today, now: now)
@@ -81,6 +119,7 @@ final class EntryFormModel {
         dictionaries = (try? await environment.entries.allDictionaryItems()) ?? []
         contacts = (try? await environment.entries.allContacts()) ?? []
         if kind == .start { competitions = (try? await environment.entries.competitions()) ?? [] }
+        await refreshRecordingLock(using: environment)
         isLoaded = true
         if kind == .start, !isEditing, competitions.isEmpty {
             draft.newCompetition = true
@@ -90,6 +129,15 @@ final class EntryFormModel {
             await applyTrainingDefaults(using: environment)
             applyFarrierSuggestion(horses: environment.horseDirectory.horses)
         }
+    }
+
+    /// Blokada idzie za nagraniem (po jego usunięciu konia i datę znów można zmienić). Błąd odczytu zostawia stan; zapisu i tak pilnują
+    /// reguły.
+    func refreshRecordingLock(using environment: AppEnvironment) async {
+        guard kind == .training, let training = editing as? LocalTraining else { return }
+        do {
+            recordingLocked = try await environment.recordings.byTraining(training.id) != nil
+        } catch {}
     }
 
     func items(_ type: DictionaryType) -> [LocalDictionaryItem] {
@@ -238,7 +286,7 @@ final class EntryFormModel {
     /// Zapisuje wpis. Zwraca zapis (z możliwością cofnięcia) albo `nil`, gdy reguły odrzuciły treść — wtedy `errors` / `failure`
     /// opisują powód, a dane w formularzu zostają.
     func save(using environment: AppEnvironment) async -> EntrySaved? {
-        guard !isSaving else { return nil }
+        guard !isSaving, !isLocked else { return nil }
         isSaving = true
         errors = [:]
         warnings = [:]
@@ -303,6 +351,7 @@ final class EntryFormModel {
         case .training:
             let built = draft.trainingInput(isJumping: isJumping)
             let input = built.input
+            if let ride, let rideSaver, id == nil { return try await saveRide(built.parseErrors, input, ride, rideSaver) }
             return try await run(built.parseErrors) { id == nil ? $0.createTraining(input) : $0.updateTraining(id: id!, input, expectedVersion: version) }
         case .competition:
             let built = draft.competitionInput()
@@ -310,6 +359,29 @@ final class EntryFormModel {
             return try await run(built.parseErrors) { id == nil ? $0.createCompetition(input) : $0.updateCompetition(id: id!, input, expectedVersion: version) }
         case .start:
             return try await saveStart(using: environment)
+        }
+    }
+
+    /// Trening z jazdy: trening, nagranie i pliki z jazdy jedną transakcją (`TrainingRepository.saveWithRecording`). Odmowa reguł — błędy przy
+    /// polach; inny błąd — komunikat „Nie udało się zapisać jazdy…”, a formularz i jazda zostają (ponowny zapis jest bezpieczny).
+    private func saveRide(
+        _ parseErrors: [String: [String]], _ input: TrainingInput, _ ride: FinishedRide,
+        _ saver: (TrainingInput, FinishedRide) async throws -> EntrySaved
+    ) async throws -> EntrySaved? {
+        if !parseErrors.isEmpty {
+            apply(.validation(errors: parseErrors, warnings: [:]))
+            return nil
+        }
+        do {
+            let saved = try await saver(input, ride)
+            warnings = saved.warnings
+            return saved
+        } catch let RecordingWriteError.rejected(problem) {
+            apply(problem)
+            return nil
+        } catch {
+            failure = tr("ride_save_failed")
+            return nil
         }
     }
 

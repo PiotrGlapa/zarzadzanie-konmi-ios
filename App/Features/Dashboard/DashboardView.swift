@@ -49,6 +49,9 @@ struct DashboardView: View {
                 }
                 .padding(.horizontal, Spacing.screenEdge)
             }
+            // NAG-01: pasek trwającego nagrywania przypięty nad przewijaną treścią (jak w Androidzie — nie odjeżdża z listą). Wstawka
+            // jest zawsze w drzewie widoku, a bez jazdy nie ma wysokości: układ, tytuł i przewijanie Pulpitu zostają te same.
+            .safeAreaInset(edge: .top, spacing: 0) { PinnedRideBanner() }
             .background(HorselyColor.background)
             .toolbarBackground(HorselyColor.background, for: .tabBar)
             .navigationTitle("nav_dashboard")

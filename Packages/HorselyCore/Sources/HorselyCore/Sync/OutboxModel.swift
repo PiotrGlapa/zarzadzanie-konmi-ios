@@ -47,6 +47,16 @@ public enum OperationKind: String, Codable, Sendable, CaseIterable {
     /// `DELETE` rekordu dowolnego rodzaju (do kosza programu) po sprawdzeniu wersji.
     case deleteRecord = "DeleteRecord"
 
+    // 3.0 (decyzja A5)
+
+    /// Nagranie jazdy treningu: `PUT` całości — utworzenie bez `If-Match` (`baseVersion == nil`) albo zastąpienie z `If-Match: "<baseVersion>"`.
+    /// Treść operacji niesie tylko `trainingId` (część adresu); pola `RecordingInput` i punkty trasy wysyłka bierze z magazynu.
+    case putRecording = "PutRecording"
+    /// Ustawienia domyślne jazd: `PUT` z `If-Match` wersji ustawień (przy pierwszym zapisie `"0"`).
+    case putRideDefaults = "PutRideDefaults"
+    /// Parametry jazd konia: `PUT /horses/{id}` z pełnym `HorseInput` bieżącego konia i `rideProfile`, `If-Match` wersji konia.
+    case putHorseRideProfile = "PutHorseRideProfile"
+
     public var path: String {
         switch self {
         case .createVetVisit: "vet-visits"
@@ -66,12 +76,20 @@ public enum OperationKind: String, Codable, Sendable, CaseIterable {
         case .createHorse: "horses"
         case .updateRecord, .deleteRecord: ""
         case .rescheduleReminder: "reminders/{id}"
+        case .putRecording: "trainings/{trainingId}/recording"
+        case .putRideDefaults: "settings/ride-defaults"
+        case .putHorseRideProfile: "horses/{id}"
         }
     }
 
     public var isCreate: Bool { rawValue.hasPrefix("Create") }
     public var isReminderAction: Bool { self == .completeReminder || self == .dismissReminder }
-    public var isUpdate: Bool { self == .updateRecord || self == .rescheduleReminder }
+    /// Zmiana istniejącego rekordu (`PUT`): niesie `baseVersion`.
+    public var isUpdate: Bool { self == .updateRecord || self == .rescheduleReminder || self == .putRideDefaults || self == .putHorseRideProfile }
+    /// Nagranie jazdy (`PUT`): tworzy albo zastępuje zależnie od `baseVersion` operacji (`OutboxOperation.createsRecord`).
+    public var isRecordingPut: Bool { self == .putRecording }
+    /// Rodzaj dodany w 3.0 — wymaga programu z możliwością `trainingRecordings` (decyzja A6).
+    public var needsTrainingRecordings: Bool { self == .putRecording || self == .putRideDefaults || self == .putHorseRideProfile }
     public var isDelete: Bool { self == .deleteRecord }
     /// Zmiana albo usunięcie rekordu z programu — wykrywa konflikty.
     public var isChange: Bool { isUpdate || isDelete }
@@ -95,6 +113,9 @@ public enum OperationKind: String, Codable, Sendable, CaseIterable {
         case .reminder: .createReminder
         case .attachment: .createAttachment
         case .dictionary: nil
+        case .trainingRecording: nil
+        case .horseRideProfile: nil
+        case .rideDefaults: nil
         }
     }
 
@@ -119,6 +140,9 @@ public enum OperationKind: String, Codable, Sendable, CaseIterable {
         case .updateRecord: "Zmiana"
         case .rescheduleReminder: "Przełożony termin"
         case .deleteRecord: "Usunięcie"
+        case .putRecording: "Nagranie jazdy"
+        case .putRideDefaults: "Ustawienia jazd"
+        case .putHorseRideProfile: "Parametry jazd konia"
         }
     }
 }
@@ -201,6 +225,21 @@ public struct OutboxOperation: Hashable, Sendable, Identifiable {
         self.baseVersion = baseVersion
     }
 
+    /// Decyzja A6: załącznik treningu (`ownerType=Training`) czeka na aktualizację programu, dopóki ten nie ogłosi `trainingAttachments` —
+    /// starszy program odrzuciłby go jako nieznany typ, więc operacja zostaje `Pending` i nie jest wysyłana (kolejka pokazuje
+    /// „Czeka na aktualizację programu”). To samo dotyczy nagrania jazdy, ustawień jazd i parametrów jazd konia
+    /// (`OperationKind.needsTrainingRecordings`) wobec możliwości `trainingRecordings`.
+    public func waitsForProgramUpdate(_ program: ProgramCapabilities) -> Bool {
+        (kind == .createAttachment && !program.trainingAttachments && text("ownerType") == AttachmentOwnerType.training.rawValue)
+            || (kind.needsTrainingRecordings && !program.trainingRecordings)
+    }
+
+    /// Operacja powołuje do życia rekord (`Create…` albo `PutRecording` bez wersji bazowej) — zależne od niego czekają na jej wysyłkę.
+    public var createsRecord: Bool { kind.isCreate || (kind.isRecordingPut && baseVersion == nil) }
+
+    /// Zmiana istniejącego rekordu: zwykłe `PUT`/`DELETE` albo zastąpienie nagrania (`PutRecording` z wersją bazową).
+    public var changesRecord: Bool { kind.isChange || (kind.isRecordingPut && baseVersion != nil) }
+
     /// Pole tekstowe treści (np. `id` terminu, `competitionId` startu).
     public func text(_ key: String) -> String? { payload[key]?.stringValue }
 
@@ -208,11 +247,25 @@ public struct OutboxOperation: Hashable, Sendable, Identifiable {
     public func sameRecord(as other: OutboxOperation) -> Bool {
         recordType != nil && recordId != nil && recordType == other.recordType && recordId == other.recordId
     }
+
+    /// Czy obie operacje zmieniają ten sam zasób programu: ten sam rekord albo koń i jego parametry jazd (`horses/{id}`, wspólna wersja) —
+    /// takie zmiany wychodzą po kolei.
+    public func sameResource(as other: OutboxOperation) -> Bool {
+        guard let recordType, let otherType = other.recordType, let recordId, recordId == other.recordId else { return false }
+        return recordType.isSameResource(as: otherType)
+    }
 }
 
 /// Plik operacji `CreateAttachment` — kopia w kontenerze App Group (nigdy nie czyszczona przez LRU).
+///
+/// - `capturedAt`: chwila wykonania pliku (3.0: zdjęcie lub film z jazdy); `nil`, gdy nieznana
+/// - `latitude`, `longitude`: miejsce wykonania (WGS84); wysyłane z 7 miejscami po przecinku (HALF_UP)
+/// - `thumbnailPath`: miniatura filmu (JPEG ≤ `maxThumbnailBytes`) — druga kopia w katalogu operacji; znika razem z plikiem
+/// - `needsPreparation`: film czeka na zmniejszenie do 720p (decyzja A10): `path` to jeszcze plik źródłowy (może przekraczać 100 MB),
+///   a operacja stoi w stanie `held`, dopóki przygotowanie się nie skończy — wtedy plik jest podmieniany, a operacja wraca jako `pending`
 public struct OutboxFile: Hashable, Sendable {
     public static let maxSizeBytes: Int64 = 100 * 1024 * 1024
+    public static let maxThumbnailBytes: Int64 = 1024 * 1024
 
     public let operationId: String
     public let path: String
@@ -221,8 +274,17 @@ public struct OutboxFile: Hashable, Sendable {
     public let sizeBytes: Int64
     public let sha256: String
     public let description: String?
+    public let capturedAt: Date?
+    public let latitude: Decimal?
+    public let longitude: Decimal?
+    public let thumbnailPath: String?
+    public let needsPreparation: Bool
 
-    public init(operationId: String, path: String, fileName: String, contentType: String, sizeBytes: Int64, sha256: String, description: String? = nil) {
+    public init(
+        operationId: String, path: String, fileName: String, contentType: String, sizeBytes: Int64, sha256: String, description: String? = nil,
+        capturedAt: Date? = nil, latitude: Decimal? = nil, longitude: Decimal? = nil, thumbnailPath: String? = nil, needsPreparation: Bool = false
+    ) {
+        self.needsPreparation = needsPreparation
         self.operationId = operationId
         self.path = path
         self.fileName = fileName
@@ -230,6 +292,16 @@ public struct OutboxFile: Hashable, Sendable {
         self.sizeBytes = sizeBytes
         self.sha256 = sha256
         self.description = description
+        self.capturedAt = capturedAt
+        self.latitude = latitude
+        self.longitude = longitude
+        self.thumbnailPath = thumbnailPath
+    }
+
+    /// Usuwa z dysku plik i miniaturę — wołane, gdy operacja przestaje ich potrzebować (po wysłaniu, usunięciu, scaleniu).
+    public func deleteFiles() {
+        try? FileManager.default.removeItem(atPath: path)
+        if let thumbnailPath { try? FileManager.default.removeItem(atPath: thumbnailPath) }
     }
 }
 

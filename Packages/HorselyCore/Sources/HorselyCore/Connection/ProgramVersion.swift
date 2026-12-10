@@ -22,8 +22,9 @@ public struct ProgramVersion: Comparable, Hashable, Sendable, CustomStringConver
 
     /// Najniższa obsługiwana wersja programu.
     public static let minimum = ProgramVersion(major: 1, minor: 5, patch: 0)
-    /// Najnowsza wersja programu, z którą aplikacja była testowana.
-    public static let tested = ProgramVersion(major: 2, minor: 0, patch: 0)
+    /// Najnowsza wersja programu, z którą aplikacja była testowana (Android 3.0.2 `TESTED_PROGRAM` = 3.0.0; teksty `pairing_newer_program`
+    /// i `about_newer_program` mówią „testowana z 3.0.0”).
+    public static let tested = ProgramVersion(major: 3, minor: 0, patch: 0)
 
     public init(major: Int, minor: Int, patch: Int) {
         self.major = major
