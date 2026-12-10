@@ -121,6 +121,8 @@ po zakończeniu prac programistycznych**, bez kompilacji częściowych w trakcie
 - [ ] Sprzątanie plików jazd przy starcie aplikacji (`ride-media/`, osierocone `Outbox/<id>`); `kept/` nietknięty.
 - [ ] Kopia z iPhone'a (format 3) otwarta na prawdziwym Androidzie; porównanie CSV „Analizy jazd” na obu telefonach.
 
+- [ ] Fala poprawek po końcowej recenzji: pasek jazdy NAG-01 zostaje u góry przy przewijaniu Pulpitu i Treningów (duży tytuł zwija się poprawnie); „Odrzuć” w pytaniu o niezakończoną jazdę (start aplikacji i ekran startu) z zgodą i bez zgody na galerię; „Wstecz” z ekranu zakończenia po błędzie; przycinanie — kolory chodów i płynność suwaka na długiej jeździe; zanik GPS (tunel) — ponowienie po ok. 1 s; edycja jeszcze niewysłanego treningu offline — brak „Cofnij” na pasku; „O aplikacji” — „Co nowego w wersji 3.0.0” z trzema punktami; push po nieudanym „Rozłącz” (czy sam się rejestruje po powrocie na pierwszy plan; tylko z lokalnym serwerem, nie 192.168.18.33); start aplikacji po przesunięciu w trakcie wstrzymanej jazdy — czy pojawia się „Zapisz / Odrzuć” (rozpoznanie startu przez użytkownika w `QuickActions`).
+
 ## 12. Powiadomienia i dostępność (przekrojowo)
 
 - [ ] Ustawienia → Powiadomienia, gdy serwer wysyła powiadomienia, a telefon nie ma jeszcze zgody: „telefon nie ma jeszcze na nie zgody”

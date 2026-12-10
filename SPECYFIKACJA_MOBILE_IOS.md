@@ -2501,8 +2501,8 @@ gdzie Kotlin zawija liczby albo rzuca wyjątek, iOS nie może się zatrzymać, w
   - wiersz profilu konia może zostać `Pending` bez operacji; klucz bazowy profilu w `local_meta` nie jest czyszczony;
 - **„Cofnij” po zapisie** (FR-M-UI-05) nie jest oferowane, gdy zmiana została scalona z czekającą operacją (np. edycja treningu,
   którego utworzenie czeka w kolejce, a od niego zależą nagranie i filmy) — cofnięcie usunęłoby całą czekającą operację. Cofnięcie
-  wymaga też, by każda operacja zapisu wciąż czekała w kolejce (`Pending`); inaczej kończy się komunikatem, że czynność nie jest już
-  możliwa, bez zmiany danych (jak Android `WriteFlow`).
+  wymaga też, by każda operacja zapisu wciąż czekała w kolejce (`Pending`); inaczej „Cofnij” kończy się bez zmiany danych i bez komunikatu
+  (pasek po prostu znika; Android `WriteFlow` odmawia tak samo).
 - **„Rozłącz”** usuwa klucz programu dopiero po udanym wyczyszczeniu danych; nieudana transakcja zostawia klucz i dane (powiadomienia
   push są wtedy już wyrejestrowane).
 - **Znane ograniczenia plików z jazdy** (świadome, do decyzji właściciela):
